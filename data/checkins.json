@@ -1,5 +1,78 @@
 [
   {
+    "id": "ci-1796990722246",
+    "beerName": "Putty Double IPA",
+    "brewery": "Verdant Brewing Co",
+    "style": "IPA - Imperial / Double New England",
+    "abv": "8.0%",
+    "rating": 4.75,
+    "venue": "The Craft Beer Co. Clerkenwell, London",
+    "comment": "The annual release that never misses! Intense mango pulp, crushed pineapple, candied citrus, and a lush velvety oat body.",
+    "photoUrl": "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg",
+    "checkinDate": "2026-12-11T12:05:22.246Z",
+    "userHandle": "Albiwan",
+    "userDisplayName": "Albiwan",
+    "badges": [
+      "Hop Master",
+      "Juice Seeker"
+    ],
+    "status": "processed",
+    "hookTitle": "Putty Season Is Officially Back",
+    "tastingSummary": "Verdant's iconic annual Putty DIPA delivers a velvety oat body packed with intense mango pulp, crushed pineapple, and candied citrus.",
+    "blueskyPost": {
+      "status": "published",
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1796990739330",
+      "postedAt": "2026-12-11T12:05:39.331Z",
+      "mode": "broadcast_success",
+      "text": "Putty Double IPA by Verdant Brewing Co at The Craft Beer Co. Clerkenwell! 🥭✨ This annual release never misses—intense mango pulp, crushed pineapple, candied citrus & a lush velvety oat body. Easy 4.75/5 from @Albiwan! 🍻 #CraftBeer #Untappd #Hoplogger #DIPA"
+    },
+    "instagramPost": {
+      "status": "published",
+      "postedAt": "2026-12-11T12:05:39.933Z",
+      "mediaUrl": "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg",
+      "username": "hoplogger101@gmail.com",
+      "permalink": "https://www.instagram.com/p/mxixw0yl/",
+      "mode": "broadcast_success",
+      "caption": "Putty season has officially landed in London! 🥭✨ There's nothing quite like catching Verdant Brewing Co's legendary annual Putty Double IPA at The Craft Beer Co. Clerkenwell—the buzzing pub atmosphere just makes that first hazy sip hit even harder. 🍻 Clocking in at 8.0% ABV, this New England DIPA earned a massive 4.75/5 stars from @Albiwan, and honestly, it never misses! Expect intense mango pulp, crushed pineapple, and candied citrus all wrapped up in a lush, velvety oat body that goes down dangerously smooth. 🍺 Did you manage to track down a pour of Putty this year, or what's in your glass tonight? #Hoplogger #CraftBeer #CraftBeerCommunity #Untappd #BeerReview #VerdantBrewing #PuttyDIPA #HazyIPA #DoubleIPA #LondonBeer #UKCraftBeer"
+    }
+  },
+  {
+    "id": "ci-properjobenglish",
+    "beerName": "Proper Job English IPA (Cask)",
+    "brewery": "St Austell Brewery",
+    "style": "IPA - English",
+    "abv": "5.5%",
+    "rating": 4,
+    "venue": "The Harp, Covent Garden, London",
+    "comment": "Classic cask condition. Earthy resin, Seville orange peel, and crystal malt backbone with a crisp bitter finish. Text-only review.",
+    "photoUrl": null,
+    "checkinDate": "2026-12-11T12:04:27.705Z",
+    "userHandle": "Albiwan",
+    "userDisplayName": "Albiwan",
+    "badges": [
+      "Real Ale Champion"
+    ],
+    "source": "profile_stream",
+    "hookTitle": "Proper Job English IPA (Cask) at The Harp, Covent Garden, London",
+    "tastingSummary": "Rated 4/5 stars: Classic cask condition. Earthy resin, Seville orange peel, and crystal malt backbone with a crisp bitter finish. Text-only review.",
+    "blueskyPost": {
+      "status": "published",
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1796990669380",
+      "postedAt": "2026-12-11T12:04:29.380Z",
+      "mode": "broadcast_success",
+      "text": "🍻 Checked into Proper Job English IPA (Cask) (5.5%) by St Austell Brewery at The Harp, Covent Garden, London!\n\n⭐⭐⭐⭐ (4/5): \"Classic cask condition. Earthy resin, Seville orange peel, and crystal malt backbone with a crisp bitter finish. Text-only review.\"\n\n#CraftBeer #Hoplogger #Untappd"
+    },
+    "instagramPost": {
+      "status": "skipped",
+      "reason": "no_photo",
+      "message": "No photo in Untappd check-in. Instagram skipped as artificial pictures are prohibited.",
+      "mediaUrl": null,
+      "postedAt": null,
+      "caption": "Fresh check-in alert! 🍺✨\n\nEnjoying a pint of Proper Job English IPA (Cask) from St Austell Brewery at The Harp, Covent Garden, London.\n\nRating: 4/5 ⭐⭐⭐⭐\n\"Classic cask condition. Earthy resin, Seville orange peel, and crystal malt backbone with a crisp bitter finish. Text-only review.\"\n\nNothing beats fresh craft on tap! What's in your glass today?\n\n---\n#Hoplogger #Untappd #CraftBeer #BeerPorn #GoodBeer #CraftBeerCommunity"
+    },
+    "status": "processed"
+  },
+  {
     "id": "ci-1796989366664",
     "beerName": "Fate of the Ancient Mariner",
     "brewery": "Left Handed Giant",
@@ -10,7 +83,7 @@
     "comment": "Thick, saturated Citra & Mosaic haze. Candied orange peel, ripe mango pulp, and pillowy oat body. Super clean finish.",
     "photoUrl": "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
     "checkinDate": "2026-12-11T11:42:46.664Z",
-    "userHandle": "albwan",
+    "userHandle": "Albiwan",
     "userDisplayName": "Albiwan",
     "badges": [
       "Haze Craze",
@@ -48,7 +121,7 @@
     "comment": "Absolute juice bomb! Massive aromas of ripe mango, peach rings, and passionfruit. Ultra soft pillowy mouthfeel with zero hop astringency. Pure nectar.",
     "photoUrl": "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg",
     "checkinDate": "2026-12-11T09:15:00Z",
-    "userHandle": "albwan",
+    "userHandle": "Albiwan",
     "userDisplayName": "Albiwan",
     "badges": [
       "I Believe in IPA (Level 48)",
@@ -79,7 +152,7 @@
     "comment": "Pitch black, decadent roast coffee, 70% dark chocolate and creamy molasses. Thick motor oil pour with a rich tan head. Winter warmer perfection.",
     "photoUrl": "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
     "checkinDate": "2026-12-10T18:40:00Z",
-    "userHandle": "albwan",
+    "userHandle": "Albiwan",
     "userDisplayName": "Albiwan",
     "badges": [
       "Heavy Weight (Level 35)",
@@ -109,7 +182,7 @@
     "comment": "Crisp, zesty ruby grapefruit burst balancing bitter West Coast pine. Super refreshing palate cleanser after a long week.",
     "photoUrl": "/src/assets/images/hoplogger_hero_banner_1796988916882.jpg",
     "checkinDate": "2026-12-09T17:15:00Z",
-    "userHandle": "albwan",
+    "userHandle": "Albiwan",
     "userDisplayName": "Albiwan",
     "badges": [
       "Pale as the Moon",

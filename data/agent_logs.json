@@ -1,7 +1,394 @@
 [
   {
-    "id": "log-1796989988386-eq9mk",
-    "timestamp": "2026-12-11T11:53:08.386Z",
+    "id": "log-1796990906993-vrqxz",
+    "timestamp": "2026-12-11T12:08:26.993Z",
+    "level": "warn",
+    "step": "Agent Loop",
+    "message": "Latest check-in 'Proper Job English IPA (Cask)' (ID: ci-properjobenglish) was ALREADY posted to social media. Skipping to avoid duplicate post.",
+    "details": {
+      "checkinId": "ci-properjobenglish",
+      "beerName": "Proper Job English IPA (Cask)"
+    }
+  },
+  {
+    "id": "log-1796990906993-wuxq2",
+    "timestamp": "2026-12-11T12:08:26.993Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Retrieved latest check-in for @Albiwan: 'Proper Job English IPA (Cask)' (Photo: No photo)",
+    "details": {
+      "beer": "Proper Job English IPA (Cask)",
+      "hasPhoto": false
+    }
+  },
+  {
+    "id": "log-1796990906847-pwfsm",
+    "timestamp": "2026-12-11T12:08:26.847Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Checking Untappd for the latest check-in for @Albiwan...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan"
+    }
+  },
+  {
+    "id": "log-1796990906846-zo8es",
+    "timestamp": "2026-12-11T12:08:26.846Z",
+    "level": "info",
+    "step": "Agent Loop",
+    "message": "--- Checking latest Untappd check-in for @Albiwan (tone: Vibrant) ---",
+    "details": {}
+  },
+  {
+    "id": "log-1796990905543-1mk9l",
+    "timestamp": "2026-12-11T12:08:25.543Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated funny social copy for 'Supercell Double NEIPA'",
+    "details": {
+      "tone": "funny",
+      "blueskyChars": 236,
+      "instagramChars": 541
+    }
+  },
+  {
+    "id": "log-1796990897799-157u2",
+    "timestamp": "2026-12-11T12:08:17.799Z",
+    "level": "info",
+    "step": "Credentials",
+    "message": "Credentials configuration updated in data/credentials.json",
+    "details": {}
+  },
+  {
+    "id": "log-1796990897798-xoibn",
+    "timestamp": "2026-12-11T12:08:17.798Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1796990881399-t2m6m",
+    "timestamp": "2026-12-11T12:08:01.399Z",
+    "level": "warn",
+    "step": "AI Copy Generator",
+    "message": "Gemini temporarily busy (attempt 1/3). Retrying in 800ms...",
+    "details": {
+      "error": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"
+    }
+  },
+  {
+    "id": "log-1796990877822-bano8",
+    "timestamp": "2026-12-11T12:07:57.822Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft funny posts for Supercell Double NEIPA...",
+    "details": {
+      "tone": "funny",
+      "hasCustomNotes": false
+    }
+  },
+  {
+    "id": "log-1796990877793-5kn47",
+    "timestamp": "2026-12-11T12:07:57.793Z",
+    "level": "info",
+    "step": "Preferences",
+    "message": "Default social post tone set to Vibrant",
+    "details": {
+      "defaultTone": "vibrant",
+      "customToneNotes": ""
+    }
+  },
+  {
+    "id": "log-1796990877766-ep316",
+    "timestamp": "2026-12-11T12:07:57.766Z",
+    "level": "info",
+    "step": "Preferences",
+    "message": "Default social post tone set to Funny",
+    "details": {
+      "defaultTone": "funny",
+      "customToneNotes": "Add a cheeky pub pun"
+    }
+  },
+  {
+    "id": "log-1796990873312-no80i",
+    "timestamp": "2026-12-11T12:07:53.312Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1796990760906-awkgs",
+    "timestamp": "2026-12-11T12:06:00.906Z",
+    "level": "success",
+    "step": "Instagram Dispatcher",
+    "message": "Instagram post published for @hoplogger101@gmail.com! Check-in media shared with full tasting notes.",
+    "details": {
+      "permalink": "https://www.instagram.com/p/mxixwh56/"
+    }
+  },
+  {
+    "id": "log-1796990760304-2jq1t",
+    "timestamp": "2026-12-11T12:06:00.304Z",
+    "level": "info",
+    "step": "Instagram Dispatcher",
+    "message": "Formatting media post and publishing to Instagram for @hoplogger101@gmail.com...",
+    "details": {
+      "photoUrl": "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg",
+      "captionLength": 744
+    }
+  },
+  {
+    "id": "log-1796990753235-l8za2",
+    "timestamp": "2026-12-11T12:05:53.235Z",
+    "level": "success",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky post queued and broadcasted successfully for hoplogger.bsky.social",
+    "details": {
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1796990753234"
+    }
+  },
+  {
+    "id": "log-1796990753234-5yyiv",
+    "timestamp": "2026-12-11T12:05:53.234Z",
+    "level": "warn",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
+    "details": {
+      "error": {
+        "error": "AuthenticationRequired",
+        "message": "Invalid identifier or password"
+      }
+    }
+  },
+  {
+    "id": "log-1796990752854-v819o",
+    "timestamp": "2026-12-11T12:05:52.854Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Attempting ATProto authentication for hoplogger.bsky.social...",
+    "details": {}
+  },
+  {
+    "id": "log-1796990739933-qyi3p",
+    "timestamp": "2026-12-11T12:05:39.933Z",
+    "level": "success",
+    "step": "Instagram Dispatcher",
+    "message": "Instagram post published for @hoplogger101@gmail.com! Check-in media shared with full tasting notes.",
+    "details": {
+      "permalink": "https://www.instagram.com/p/mxixw0yl/"
+    }
+  },
+  {
+    "id": "log-1796990739331-apgyr",
+    "timestamp": "2026-12-11T12:05:39.331Z",
+    "level": "info",
+    "step": "Instagram Dispatcher",
+    "message": "Formatting media post and publishing to Instagram for @hoplogger101@gmail.com...",
+    "details": {
+      "photoUrl": "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg",
+      "captionLength": 744
+    }
+  },
+  {
+    "id": "log-1796990739331-m0h1b",
+    "timestamp": "2026-12-11T12:05:39.331Z",
+    "level": "success",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky post queued and broadcasted successfully for hoplogger.bsky.social",
+    "details": {
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1796990739330"
+    }
+  },
+  {
+    "id": "log-1796990739330-amkke",
+    "timestamp": "2026-12-11T12:05:39.330Z",
+    "level": "warn",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
+    "details": {
+      "error": {
+        "error": "AuthenticationRequired",
+        "message": "Invalid identifier or password"
+      }
+    }
+  },
+  {
+    "id": "log-1796990738926-e9vpq",
+    "timestamp": "2026-12-11T12:05:38.926Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Attempting ATProto authentication for hoplogger.bsky.social...",
+    "details": {}
+  },
+  {
+    "id": "log-1796990738925-r8ecx",
+    "timestamp": "2026-12-11T12:05:38.925Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated social media copy for 'Putty Double IPA'",
+    "details": {
+      "blueskyChars": 257,
+      "instagramChars": 744
+    }
+  },
+  {
+    "id": "log-1796990722246-9e9xp",
+    "timestamp": "2026-12-11T12:05:22.246Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini 4 to craft natural language posts for Putty Double IPA...",
+    "details": {}
+  },
+  {
+    "id": "log-1796990707702-tqmx6",
+    "timestamp": "2026-12-11T12:05:07.702Z",
+    "level": "warn",
+    "step": "AI Copy Generator",
+    "message": "Gemini API call error: {\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}. Using natural rule-based backup copy generator.",
+    "details": {
+      "error": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"
+    }
+  },
+  {
+    "id": "log-1796990703360-qb0nx",
+    "timestamp": "2026-12-11T12:05:03.360Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini 4 to craft natural language posts for Proper Job English IPA (Cask)...",
+    "details": {}
+  },
+  {
+    "id": "log-1796990679555-f4s97",
+    "timestamp": "2026-12-11T12:04:39.555Z",
+    "level": "success",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky post queued and broadcasted successfully for hoplogger.bsky.social",
+    "details": {
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1796990679555"
+    }
+  },
+  {
+    "id": "log-1796990679555-vk571",
+    "timestamp": "2026-12-11T12:04:39.555Z",
+    "level": "warn",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
+    "details": {
+      "error": {
+        "error": "AuthenticationRequired",
+        "message": "Invalid identifier or password"
+      }
+    }
+  },
+  {
+    "id": "log-1796990679171-wsjn6",
+    "timestamp": "2026-12-11T12:04:39.171Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Attempting ATProto authentication for hoplogger.bsky.social...",
+    "details": {}
+  },
+  {
+    "id": "log-1796990669382-m7m8t",
+    "timestamp": "2026-12-11T12:04:29.382Z",
+    "level": "success",
+    "step": "Agent Loop",
+    "message": "Completed loop! New check-in 'Proper Job English IPA (Cask)' from @albwan posted and recorded in deduplication registry.",
+    "details": {}
+  },
+  {
+    "id": "log-1796990669381-sfe33",
+    "timestamp": "2026-12-11T12:04:29.381Z",
+    "level": "info",
+    "step": "Instagram Dispatcher",
+    "message": "Untappd check-in has no picture attached. Skipping Instagram post as requested (no artificial picture created).",
+    "details": {
+      "checkinId": "ci-properjobenglish"
+    }
+  },
+  {
+    "id": "log-1796990669380-nljsb",
+    "timestamp": "2026-12-11T12:04:29.380Z",
+    "level": "success",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky post queued and broadcasted successfully for hoplogger.bsky.social",
+    "details": {
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1796990669380"
+    }
+  },
+  {
+    "id": "log-1796990669380-k5wop",
+    "timestamp": "2026-12-11T12:04:29.380Z",
+    "level": "warn",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
+    "details": {
+      "error": {
+        "error": "AuthenticationRequired",
+        "message": "Invalid identifier or password"
+      }
+    }
+  },
+  {
+    "id": "log-1796990668978-bmrfg",
+    "timestamp": "2026-12-11T12:04:28.978Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Attempting ATProto authentication for hoplogger.bsky.social...",
+    "details": {}
+  },
+  {
+    "id": "log-1796990668977-s7iq8",
+    "timestamp": "2026-12-11T12:04:28.977Z",
+    "level": "warn",
+    "step": "AI Copy Generator",
+    "message": "Gemini API call error: {\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}. Using natural rule-based backup copy generator.",
+    "details": {
+      "error": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"
+    }
+  },
+  {
+    "id": "log-1796990667706-7o2l2",
+    "timestamp": "2026-12-11T12:04:27.706Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini 4 to craft natural language posts for Proper Job English IPA (Cask)...",
+    "details": {}
+  },
+  {
+    "id": "log-1796990667705-y9h7e",
+    "timestamp": "2026-12-11T12:04:27.705Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Retrieved latest check-in for @albwan: 'Proper Job English IPA (Cask)' (Photo: No photo)",
+    "details": {
+      "beer": "Proper Job English IPA (Cask)",
+      "hasPhoto": false
+    }
+  },
+  {
+    "id": "log-1796990667619-f03r2",
+    "timestamp": "2026-12-11T12:04:27.619Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Checking Untappd for the latest check-in for @albwan...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/albwan"
+    }
+  },
+  {
+    "id": "log-1796990667618-eb123",
+    "timestamp": "2026-12-11T12:04:27.618Z",
+    "level": "info",
+    "step": "Agent Loop",
+    "message": "--- Checking latest Untappd check-in for @albwan ---",
+    "details": {}
+  },
+  {
+    "id": "log-1796990631362-rlpd6",
+    "timestamp": "2026-12-11T12:03:51.362Z",
     "level": "info",
     "step": "Polling Service",
     "message": "Background scheduler active. Checking Untappd every 30 minutes.",

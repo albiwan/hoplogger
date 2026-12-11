@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, KeyRound, ShieldCheck, Eye, EyeOff, Save, Check, FileCode, Clock } from 'lucide-react';
-import { AppCredentials } from '../types';
+import { X, KeyRound, Eye, EyeOff, Save, Check, FileCode, Clock, Sliders } from 'lucide-react';
+import { AppCredentials, POST_TONES, PostTone } from '../types';
 
 interface CredentialsModalProps {
   isOpen: boolean;
@@ -300,6 +300,63 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
                 <label htmlFor="pollingActive" className="text-xs font-medium text-stone-200 cursor-pointer">
                   Enable automatic background polling
                 </label>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 5: Default Social Post Tone */}
+          <div className="bg-stone-950 p-4 rounded-xl border border-stone-800/80 space-y-3">
+            <h4 className="text-xs font-bold tracking-wide text-amber-400 flex items-center gap-1.5">
+              <Sliders className="w-3.5 h-3.5" />
+              <span>5. Default Social Media Post Tone</span>
+            </h4>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1">
+                  Default Tone for Automated Posts
+                </label>
+                <select
+                  value={formData.content?.defaultTone || 'vibrant'}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      content: {
+                        defaultTone: e.target.value as PostTone,
+                        customToneNotes: formData.content?.customToneNotes || ''
+                      }
+                    })
+                  }
+                  className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 focus:outline-none focus:border-amber-400"
+                >
+                  {POST_TONES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1">
+                  Default Style Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={formData.content?.customToneNotes || ''}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      content: {
+                        defaultTone: formData.content?.defaultTone || 'vibrant',
+                        customToneNotes: e.target.value
+                      }
+                    })
+                  }
+                  maxLength={200}
+                  placeholder="e.g. British pub slang, light emojis"
+                  className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+                />
               </div>
             </div>
           </div>

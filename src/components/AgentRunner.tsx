@@ -1,12 +1,14 @@
 import React from 'react';
-import { Play, Loader2, Sparkles, RefreshCw, Clock, CheckCircle2, ShieldCheck, Plus, Radio, ArrowRight } from 'lucide-react';
-import { AppCredentials } from '../types';
+import { Play, Loader2, Sparkles, Clock, CheckCircle2, ShieldCheck, Plus, Radio, Sliders } from 'lucide-react';
+import { AppCredentials, POST_TONES, PostTone } from '../types';
 
 interface AgentRunnerProps {
   isRunning: boolean;
   activeStep: number; // 0 = idle, 1 = untappd, 2 = gemini, 3 = bluesky, 4 = instagram, 5 = done
   onRunAgent: () => void;
   credentials: AppCredentials | null;
+  defaultTone: PostTone;
+  onChangeDefaultTone: (tone: PostTone) => void;
   onTogglePolling: () => void;
   onOpenNewCheckinModal: () => void;
   onOpenCredentials: () => void;
@@ -22,6 +24,8 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
   activeStep,
   onRunAgent,
   credentials,
+  defaultTone,
+  onChangeDefaultTone,
   onTogglePolling,
   onOpenNewCheckinModal,
   onOpenCredentials,
@@ -29,7 +33,7 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
 }) => {
   const isPollingActive = credentials?.polling?.active ?? true;
   const interval = credentials?.polling?.intervalMinutes ?? 30;
-  const untappdUser = credentials?.untappd?.username || 'albwan';
+  const untappdUser = credentials?.untappd?.username || 'Albiwan';
   const blueskyId = credentials?.bluesky?.identifier || 'hoplogger.bsky.social';
   const instaId = credentials?.instagram?.username || 'hoplogger101@gmail.com';
 
@@ -57,8 +61,25 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
           <span>Instagram: <strong className="text-stone-200">{instaId}</strong></span>
         </div>
 
-        {/* Polling Scheduler Controls */}
-        <div className="flex items-center gap-3 text-xs">
+        {/* Tone & Polling Scheduler Controls */}
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <label className="flex items-center gap-2 bg-stone-950 px-2.5 py-1.5 rounded-lg border border-stone-800 whitespace-nowrap shrink-0">
+            <Sliders className="w-3.5 h-3.5 text-amber-400" />
+            <span className="text-stone-400">Post Tone:</span>
+            <select
+              value={defaultTone}
+              onChange={(e) => onChangeDefaultTone(e.target.value as PostTone)}
+              aria-label="Default social media post tone"
+              className="bg-transparent text-amber-400 font-semibold focus:outline-none cursor-pointer"
+            >
+              {POST_TONES.map((t) => (
+                <option key={t.id} value={t.id} className="bg-stone-900 text-stone-100">
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
           <div className="flex items-center gap-2 bg-stone-950 px-2.5 py-1.5 rounded-lg border border-stone-800">
             <Radio className={`w-3.5 h-3.5 ${isPollingActive ? 'text-emerald-400 animate-pulse' : 'text-stone-500'}`} />
             <span className="text-stone-300 font-medium">
