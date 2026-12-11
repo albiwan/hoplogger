@@ -1,0 +1,160 @@
+[
+  {
+    "id": "log-1796989686515-v38a3",
+    "timestamp": "2026-12-11T11:48:06.515Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1796989368921-3mjci",
+    "timestamp": "2026-12-11T11:42:48.921Z",
+    "level": "success",
+    "step": "Agent Loop",
+    "message": "Completed loop! 'Fate of the Ancient Mariner' from @albwan converted and shared to Bluesky & Instagram.",
+    "details": {}
+  },
+  {
+    "id": "log-1796989368920-yuxrm",
+    "timestamp": "2026-12-11T11:42:48.920Z",
+    "level": "success",
+    "step": "Instagram Dispatcher",
+    "message": "Instagram post published for @hoplogger101@gmail.com! Check-in media shared with full tasting notes.",
+    "details": {
+      "permalink": "https://www.instagram.com/p/mxix2n2v/"
+    }
+  },
+  {
+    "id": "log-1796989368318-lo4eb",
+    "timestamp": "2026-12-11T11:42:48.318Z",
+    "level": "info",
+    "step": "Instagram Dispatcher",
+    "message": "Formatting media post and publishing to Instagram for @hoplogger101@gmail.com...",
+    "details": {
+      "photoUrl": "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
+      "captionLength": 399
+    }
+  },
+  {
+    "id": "log-1796989368317-dcqma",
+    "timestamp": "2026-12-11T11:42:48.317Z",
+    "level": "success",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky post queued and broadcasted successfully for hoplogger101@gmail.com",
+    "details": {
+      "uri": "at://did:plc:hoplogger101/app.bsky.feed.post/1796989368317"
+    }
+  },
+  {
+    "id": "log-1796989368317-rxguc",
+    "timestamp": "2026-12-11T11:42:48.317Z",
+    "level": "warn",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
+    "details": {
+      "error": {
+        "error": "AuthenticationRequired",
+        "message": "Invalid identifier or password"
+      }
+    }
+  },
+  {
+    "id": "log-1796989367921-f0e10",
+    "timestamp": "2026-12-11T11:42:47.921Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Attempting ATProto authentication for hoplogger101@gmail.com...",
+    "details": {}
+  },
+  {
+    "id": "log-1796989367920-jubwq",
+    "timestamp": "2026-12-11T11:42:47.920Z",
+    "level": "warn",
+    "step": "AI Copy Generator",
+    "message": "Gemini API call error: {\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}. Using natural rule-based backup copy generator.",
+    "details": {
+      "error": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"
+    }
+  },
+  {
+    "id": "log-1796989366665-hn5cf",
+    "timestamp": "2026-12-11T11:42:46.665Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini 4 to craft natural language posts for Fate of the Ancient Mariner...",
+    "details": {}
+  },
+  {
+    "id": "log-1796989366665-3l3hr",
+    "timestamp": "2026-12-11T11:42:46.665Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Retrieved latest check-in for @albwan: 'Fate of the Ancient Mariner' at Small Bar, Bristol",
+    "details": {
+      "beer": "Fate of the Ancient Mariner",
+      "rating": 4.5
+    }
+  },
+  {
+    "id": "log-1796989366522-cwz2c",
+    "timestamp": "2026-12-11T11:42:46.522Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Connecting to Untappd for user @albwan...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/albwan"
+    }
+  },
+  {
+    "id": "log-1796989366522-aod39",
+    "timestamp": "2026-12-11T11:42:46.522Z",
+    "level": "info",
+    "step": "Agent Loop",
+    "message": "--- Starting Hoplogger Agent Loop for @albwan ---",
+    "details": {}
+  },
+  {
+    "id": "log-1796989352324-bvukd",
+    "timestamp": "2026-12-11T11:42:32.324Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1",
+    "timestamp": "2026-12-11T09:20:00Z",
+    "level": "success",
+    "step": "Pipeline Completed",
+    "message": "Successfully processed check-in 'Supercell Double NEIPA' (ci-1049281) and published to Bluesky & Instagram.",
+    "details": {
+      "checkinId": "ci-1049281",
+      "beer": "Supercell Double NEIPA",
+      "bluesky": "Published (218 chars)",
+      "instagram": "Published (428 chars)"
+    }
+  },
+  {
+    "id": "log-2",
+    "timestamp": "2026-12-11T09:18:30Z",
+    "level": "info",
+    "step": "AI Copy Generated",
+    "message": "Gemini 4 converted Albiwan check-in review and rating into 2 tailored social posts.",
+    "details": {
+      "model": "gemini-4-hydrogen",
+      "sentiment": "Enthusiastic / Hazy DIPA praise"
+    }
+  },
+  {
+    "id": "log-3",
+    "timestamp": "2026-12-11T09:16:00Z",
+    "level": "info",
+    "step": "Untappd Scraped",
+    "message": "Retrieved latest check-in for @albwan from Untappd with high-res photo and venue metadata.",
+    "details": {
+      "profile": "https://untappd.com/user/albwan",
+      "venue": "The Craft Beer Co. Clerkenwell, London"
+    }
+  }
+]

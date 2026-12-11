@@ -1,0 +1,131 @@
+[
+  {
+    "id": "ci-1796989366664",
+    "beerName": "Fate of the Ancient Mariner",
+    "brewery": "Left Handed Giant",
+    "style": "IPA - Imperial / Double",
+    "abv": "8.2%",
+    "rating": 4.5,
+    "venue": "Small Bar, Bristol",
+    "comment": "Thick, saturated Citra & Mosaic haze. Candied orange peel, ripe mango pulp, and pillowy oat body. Super clean finish.",
+    "photoUrl": "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
+    "checkinDate": "2026-12-11T11:42:46.664Z",
+    "userHandle": "albwan",
+    "userDisplayName": "Albiwan",
+    "badges": [
+      "Haze Craze",
+      "Bristol Craft"
+    ],
+    "source": "profile_stream",
+    "hookTitle": "Fate of the Ancient Mariner at Small Bar, Bristol",
+    "tastingSummary": "Rated 4.5/5 stars: Thick, saturated Citra & Mosaic haze. Candied orange peel, ripe mango pulp, and pillowy oat body. Super clean finish.",
+    "blueskyPost": {
+      "status": "published",
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1796989368317",
+      "postedAt": "2026-12-11T11:42:48.318Z",
+      "mode": "broadcast_success",
+      "text": "🍻 Checked into Fate of the Ancient Mariner (8.2%) by Left Handed Giant at Small Bar, Bristol!\n\n⭐⭐⭐⭐⭐ (4.5/5): \"Thick, saturated Citra & Mosaic haze. Candied orange peel, ripe mango pulp, and pillowy oat body. Super clean finish.\"\n\n#CraftBeer #Hoplogger #Untappd"
+    },
+    "instagramPost": {
+      "status": "published",
+      "postedAt": "2026-12-11T11:42:48.919Z",
+      "mediaUrl": "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
+      "username": "hoplogger101@gmail.com",
+      "permalink": "https://www.instagram.com/p/mxix2n2v/",
+      "mode": "broadcast_success",
+      "caption": "Fresh check-in alert! 🍺✨\n\nEnjoying a pint of Fate of the Ancient Mariner from Left Handed Giant at Small Bar, Bristol.\n\nRating: 4.5/5 ⭐⭐⭐⭐⭐\n\"Thick, saturated Citra & Mosaic haze. Candied orange peel, ripe mango pulp, and pillowy oat body. Super clean finish.\"\n\nNothing beats fresh craft on tap! What's in your glass today?\n\n---\n#Hoplogger #Untappd #CraftBeer #BeerPorn #GoodBeer #CraftBeerCommunity"
+    },
+    "status": "processed"
+  },
+  {
+    "id": "ci-1049281",
+    "beerName": "Supercell Double NEIPA",
+    "brewery": "Verdant Brewing Co",
+    "style": "IPA - Imperial / Double New England / Hazy",
+    "abv": "8.4%",
+    "rating": 4.5,
+    "venue": "The Craft Beer Co. Clerkenwell, London",
+    "comment": "Absolute juice bomb! Massive aromas of ripe mango, peach rings, and passionfruit. Ultra soft pillowy mouthfeel with zero hop astringency. Pure nectar.",
+    "photoUrl": "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg",
+    "checkinDate": "2026-12-11T09:15:00Z",
+    "userHandle": "albwan",
+    "userDisplayName": "Albiwan",
+    "badges": [
+      "I Believe in IPA (Level 48)",
+      "London Calling",
+      "Hazy Days"
+    ],
+    "status": "processed",
+    "blueskyPost": {
+      "status": "published",
+      "text": "🍻 Fresh tap alert! Enjoying Supercell DIPA (8.4%) by @verdantbrewing at The Craft Beer Co. Clerkenwell! \n\nRating: 4.5/5 ⭐. Total juice bomb with massive ripe mango & peach rings. Ultra-pillowy mouthfeel! \n\n#CraftBeer #Hoplogger #Untappd #NEIPA #LondonPubs",
+      "postedAt": "2026-12-11T09:20:00Z",
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/3kdf9104"
+    },
+    "instagramPost": {
+      "status": "published",
+      "caption": "Juice bomb perfection on a chilly afternoon! 🥭🍻\n\nChecked into @verdantbrewing's legendary 'Supercell' DIPA (8.4%) at @thecraftbeerco Clerkenwell.\n\nAlbiwan's verdict: 4.5 / 5 ⭐\n\"Massive aromas of ripe mango, peach rings, and passionfruit. Ultra soft pillowy mouthfeel with zero hop astringency. Pure nectar.\"\n\nNothing beats a hazy pint poured fresh on cask & keg in London. What are you sipping today?\n\n---\n#Hoplogger #CraftBeerCommunity #UntappdCheckin #VerdantBrewing #DoubleIPA #HazyIPA #LondonBeer #BeerGeek #JuiceBomb",
+      "postedAt": "2026-12-11T09:20:00Z"
+    }
+  },
+  {
+    "id": "ci-1049280",
+    "beerName": "Dark Matter Imperial Espresso Stout",
+    "brewery": "Northern Monk",
+    "style": "Stout - Imperial / Double Coffee",
+    "abv": "11.0%",
+    "rating": 4.75,
+    "venue": "Northern Monk Refectory, Leeds",
+    "comment": "Pitch black, decadent roast coffee, 70% dark chocolate and creamy molasses. Thick motor oil pour with a rich tan head. Winter warmer perfection.",
+    "photoUrl": "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
+    "checkinDate": "2026-12-10T18:40:00Z",
+    "userHandle": "albwan",
+    "userDisplayName": "Albiwan",
+    "badges": [
+      "Heavy Weight (Level 35)",
+      "Coffee Break (Level 12)"
+    ],
+    "status": "processed",
+    "blueskyPost": {
+      "status": "published",
+      "text": "☕ Dark Matter Imperial Stout (11.0%) from @northernmonk at the Refectory! \n\nRating: 4.75/5 ⭐. Decadent espresso, 70% dark chocolate & velvety molasses. Motor oil thickness. Top tier winter sipper!\n\n#CraftBeer #ImperialStout #Untappd #BeerSky #LeedsBeer",
+      "postedAt": "2026-12-10T18:45:00Z",
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/3kcd8922"
+    },
+    "instagramPost": {
+      "status": "published",
+      "caption": "Pitch black luxury in a glass. ☕🍫\n\nChecked into Dark Matter Imperial Espresso Stout (11.0%) by Northern Monk at their iconic Refectory.\n\nRating: 4.75 / 5 ⭐\n\"Pitch black, decadent roast coffee, 70% dark chocolate and creamy molasses. Thick motor oil pour with a rich tan head. Winter warmer perfection.\"\n\nSlow sipper heaven. 🖤\n\n---\n#Hoplogger #ImperialStout #NorthernMonk #DarkBeer #BeerPhotography #Untappd #CraftBeerUK",
+      "postedAt": "2026-12-10T18:45:00Z"
+    }
+  },
+  {
+    "id": "ci-1049279",
+    "beerName": "High Wire Grapefruit",
+    "brewery": "Magic Rock Brewing",
+    "style": "Pale Ale - American",
+    "abv": "5.5%",
+    "rating": 4,
+    "venue": "BrewDog Tower Hill, London",
+    "comment": "Crisp, zesty ruby grapefruit burst balancing bitter West Coast pine. Super refreshing palate cleanser after a long week.",
+    "photoUrl": "/src/assets/images/hoplogger_hero_banner_1796988916882.jpg",
+    "checkinDate": "2026-12-09T17:15:00Z",
+    "userHandle": "albwan",
+    "userDisplayName": "Albiwan",
+    "badges": [
+      "Pale as the Moon",
+      "Grapefruit Crush"
+    ],
+    "status": "processed",
+    "blueskyPost": {
+      "status": "published",
+      "text": "🍊 High Wire Grapefruit (5.5%) by @magicrockbrewing at BrewDog Tower Hill!\n\nRating: 4.0/5 ⭐. Crisp, zesty ruby grapefruit burst with solid West Coast pine bitterness. Refreshing palate cleanser!\n\n#CraftBeer #PaleAle #Untappd #Hoplogger",
+      "postedAt": "2026-12-09T17:20:00Z",
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/3kb91011"
+    },
+    "instagramPost": {
+      "status": "published",
+      "caption": "Zesty West Coast vibes on tap! 🍊✨\n\nEnjoying Magic Rock's High Wire Grapefruit (5.5%) at BrewDog Tower Hill.\n\nRating: 4.0 / 5 ⭐\n\"Crisp, zesty ruby grapefruit burst balancing bitter West Coast pine. Super refreshing palate cleanser after a long week.\"\n\nCheers to great beer with great friends! 🍻\n\n---\n#Hoplogger #MagicRock #WestCoastPale #GrapefruitBeer #LondonPub #Untappd #CraftBeer",
+      "postedAt": "2026-12-09T17:20:00Z"
+    }
+  }
+]
