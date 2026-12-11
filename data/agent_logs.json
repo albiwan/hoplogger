@@ -1,7 +1,7 @@
 [
   {
-    "id": "log-1796989686515-v38a3",
-    "timestamp": "2026-12-11T11:48:06.515Z",
+    "id": "log-1796989988386-eq9mk",
+    "timestamp": "2026-12-11T11:53:08.386Z",
     "level": "info",
     "step": "Polling Service",
     "message": "Background scheduler active. Checking Untappd every 30 minutes.",
