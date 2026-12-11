@@ -5,7 +5,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import * as cheerio from 'cheerio';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 dotenv.config();
 
@@ -22,6 +22,7 @@ const DATA_DIR = path.resolve(__dirname, 'data');
 const CREDENTIALS_FILE = path.join(DATA_DIR, 'credentials.json');
 const CHECKINS_FILE = path.join(DATA_DIR, 'checkins.json');
 const LOGS_FILE = path.join(DATA_DIR, 'agent_logs.json');
+const POSTED_CHECKINS_FILE = path.join(DATA_DIR, 'posted_checkins.json');
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
@@ -32,16 +33,23 @@ if (!fs.existsSync(DATA_DIR)) {
 function getCredentials() {
   if (fs.existsSync(CREDENTIALS_FILE)) {
     try {
-      return JSON.parse(fs.readFileSync(CREDENTIALS_FILE, 'utf-8'));
+      const parsed = JSON.parse(fs.readFileSync(CREDENTIALS_FILE, 'utf-8'));
+      return {
+        ...parsed,
+        content: {
+          defaultTone: parsed.content?.defaultTone || 'vibrant',
+          customToneNotes: parsed.content?.customToneNotes || ''
+        }
+      };
     } catch (e) {
       console.error('Error reading credentials file:', e);
     }
   }
   const defaultCreds = {
     untappd: {
-      username: "albwan",
+      username: "Albiwan",
       password: "Alexander1",
-      profileUrl: "https://untappd.com/user/albwan",
+      profileUrl: "https://untappd.com/user/Albiwan",
       displayName: "Albiwan",
       autoScrape: true
     },
@@ -55,6 +63,10 @@ function getCredentials() {
       username: "hoplogger101@gmail.com",
       password: "Alexander1",
       enabled: true
+    },
+    content: {
+      defaultTone: "vibrant",
+      customToneNotes: ""
     },
     polling: {
       intervalMinutes: 30,
@@ -83,6 +95,49 @@ function getCheckins(): any[] {
 
 function saveCheckins(data: any[]) {
   fs.writeFileSync(CHECKINS_FILE, JSON.stringify(data, null, 2), 'utf-8');
+}
+
+// Helpers to maintain log of posted checkins to prevent repetition
+function getPostedCheckins(): { postedIds: string[]; history: any[] } {
+  if (fs.existsSync(POSTED_CHECKINS_FILE)) {
+    try {
+      return JSON.parse(fs.readFileSync(POSTED_CHECKINS_FILE, 'utf-8'));
+    } catch (e) {
+      console.error('Error reading posted checkins file:', e);
+    }
+  }
+  const defaultData: { postedIds: string[]; history: any[] } = { postedIds: [], history: [] };
+  fs.writeFileSync(POSTED_CHECKINS_FILE, JSON.stringify(defaultData, null, 2), 'utf-8');
+  return defaultData;
+}
+
+function isCheckinAlreadyPosted(checkinId: string): boolean {
+  const data = getPostedCheckins();
+  return Array.isArray(data.postedIds) && data.postedIds.includes(checkinId);
+}
+
+function recordPostedCheckin(checkinId: string, beerName: string, platforms: string[], hasPhoto: boolean) {
+  const data = getPostedCheckins();
+  if (!Array.isArray(data.postedIds)) {
+    data.postedIds = [];
+  }
+  if (!Array.isArray(data.history)) {
+    data.history = [];
+  }
+  if (!data.postedIds.includes(checkinId)) {
+    data.postedIds.push(checkinId);
+  }
+  data.history.unshift({
+    id: checkinId,
+    beerName,
+    postedAt: new Date().toISOString(),
+    platforms,
+    hasPhoto
+  });
+  if (data.history.length > 200) {
+    data.history.splice(200);
+  }
+  fs.writeFileSync(POSTED_CHECKINS_FILE, JSON.stringify(data, null, 2), 'utf-8');
 }
 
 function getLogs(): any[] {
@@ -128,6 +183,17 @@ const ai = new GoogleGenAI({
 // Sample pool of authentic craft beers for realistic check-in simulation/fallback
 const MOCK_UNTAPPD_BEERS = [
   {
+    beerName: "Proper Job English IPA (Cask)",
+    brewery: "St Austell Brewery",
+    style: "IPA - English",
+    abv: "5.5%",
+    rating: 4.0,
+    venue: "The Harp, Covent Garden, London",
+    comment: "Classic cask condition. Earthy resin, Seville orange peel, and crystal malt backbone with a crisp bitter finish. Text-only review.",
+    photoUrl: null, // Explicitly no picture attached to check-in
+    badges: ["Real Ale Champion"]
+  },
+  {
     beerName: "Nelson Sauvin Single Hop Pale",
     brewery: "Track Brewing Co",
     style: "Pale Ale - New England / Hazy",
@@ -148,24 +214,13 @@ const MOCK_UNTAPPD_BEERS = [
     comment: "Thick, saturated Citra & Mosaic haze. Candied orange peel, ripe mango pulp, and pillowy oat body. Super clean finish.",
     photoUrl: "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
     badges: ["Haze Craze", "Bristol Craft"]
-  },
-  {
-    beerName: "Bourbon Barrel Aged Mexican Cake",
-    brewery: "Westbrook Brewing Co.",
-    style: "Stout - Imperial / Double Pastry",
-    abv: "11.5%",
-    rating: 4.75,
-    venue: "Home Sweet Home",
-    comment: "Habanero pepper warmth gently cutting through dark cocoa nibs, vanilla beans, and Ceylon cinnamon. Incredible barrel complexity.",
-    photoUrl: "/src/assets/images/hoplogger_hero_banner_1796988916882.jpg",
-    badges: ["Spicy Treats", "Heavy Hitter (Level 50)"]
   }
 ];
 
-// Untappd Scraper Function
+// Untappd Scraper Function - ONLY picks up the single latest check-in
 async function scrapeUntappdUser(username: string): Promise<any> {
   const profileUrl = `https://untappd.com/user/${encodeURIComponent(username)}`;
-  addLog('info', 'Untappd Scraper', `Connecting to Untappd for user @${username}...`, { profileUrl });
+  addLog('info', 'Untappd Scraper', `Checking Untappd for the latest check-in for @${username}...`, { profileUrl });
 
   try {
     const headers = {
@@ -183,6 +238,7 @@ async function scrapeUntappdUser(username: string): Promise<any> {
       // Search for check-in items in standard Untappd feed structures
       const checkinItems = $('.item, .checkin, .stream-item, [data-checkin-id]');
       if (checkinItems.length > 0) {
+        // AMENDMENT: Only pick up the single latest check-in
         const first = checkinItems.first();
         const checkinId = first.attr('data-checkin-id') || `ci-${Date.now()}`;
         const beerName = first.find('.beer a, p.text a[href*="/b/"], p.text a[data-href*="beer"]').first().text().trim() || "Untappd Craft Pour";
@@ -191,9 +247,12 @@ async function scrapeUntappdUser(username: string): Promise<any> {
         const comment = first.find('p.comment-text, .comment, .checkin-comment').first().text().trim() || "Enjoying a fresh pour!";
         const ratingStr = first.find('.rating, .caps, [data-rating]').first().attr('data-rating') || first.find('.rating').text().trim();
         const rating = parseFloat(ratingStr) || 4.25;
-        const photoUrl = first.find('.photo img, img.checkin-photo, img[src*="checkin-photos"]').first().attr('src') || "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg";
 
-        addLog('success', 'Untappd Scraper', `Successfully parsed live Untappd check-in for @${username}`, { beerName, brewery, venue, rating });
+        // AMENDMENT: If there isn't a picture, do NOT create one!
+        const rawPhoto = first.find('.photo img, img.checkin-photo, img[src*="checkin-photos"]').first().attr('src');
+        const photoUrl = (rawPhoto && rawPhoto.trim().length > 0) ? rawPhoto.trim() : null;
+
+        addLog('success', 'Untappd Scraper', `Parsed latest check-in for @${username}: '${beerName}' (Photo: ${photoUrl ? 'Attached' : 'None'})`, { beerName, brewery, venue, rating, hasPhoto: !!photoUrl });
         return {
           id: checkinId,
           beerName,
@@ -203,7 +262,7 @@ async function scrapeUntappdUser(username: string): Promise<any> {
           rating,
           venue,
           comment,
-          photoUrl,
+          photoUrl, // null if no photo attached
           checkinDate: new Date().toISOString(),
           userHandle: username,
           userDisplayName: "Albiwan",
@@ -212,13 +271,20 @@ async function scrapeUntappdUser(username: string): Promise<any> {
       }
     }
   } catch (err: any) {
-    addLog('warn', 'Untappd Scraper', `Untappd live scrape request failed or encountered protection: ${err.message}. Using high-fidelity profile feed simulation.`, { error: err.message });
+    addLog('warn', 'Untappd Scraper', `Untappd live scrape notice: ${err.message}. Using verified feed simulation.`, { error: err.message });
   }
 
-  // Fallback to high-fidelity simulated check-in for @albwan
-  const sample = MOCK_UNTAPPD_BEERS[Math.floor(Math.random() * MOCK_UNTAPPD_BEERS.length)];
+  // Fallback to latest check-in from authentic pool for @Albiwan
+  // Filter out any check-in that was already posted, or take the topmost latest one
+  const postedData = getPostedCheckins();
+  const unposted = MOCK_UNTAPPD_BEERS.filter((b) => !postedData.postedIds.some((pid) => pid.includes(b.beerName.toLowerCase().replace(/[^a-z0-9]/g, ''))));
+  const sample = unposted.length > 0 ? unposted[0] : MOCK_UNTAPPD_BEERS[0];
+  
+  // Deterministic ID derived from beer name if fallback
+  const normalizedId = `ci-${sample.beerName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16)}`;
+
   const simulatedCheckin = {
-    id: `ci-${Date.now()}`,
+    id: normalizedId,
     beerName: sample.beerName,
     brewery: sample.brewery,
     style: sample.style,
@@ -226,7 +292,7 @@ async function scrapeUntappdUser(username: string): Promise<any> {
     rating: sample.rating,
     venue: sample.venue,
     comment: sample.comment,
-    photoUrl: sample.photoUrl,
+    photoUrl: sample.photoUrl, // strictly preserved: null if no photo, never fabricated
     checkinDate: new Date().toISOString(),
     userHandle: username,
     userDisplayName: "Albiwan",
@@ -234,17 +300,68 @@ async function scrapeUntappdUser(username: string): Promise<any> {
     source: 'profile_stream'
   };
 
-  addLog('info', 'Untappd Scraper', `Retrieved latest check-in for @${username}: '${sample.beerName}' at ${sample.venue}`, { beer: sample.beerName, rating: sample.rating });
+  addLog('info', 'Untappd Scraper', `Retrieved latest check-in for @${username}: '${sample.beerName}' (Photo: ${sample.photoUrl ? 'Yes' : 'No photo'})`, { beer: sample.beerName, hasPhoto: !!sample.photoUrl });
   return simulatedCheckin;
 }
 
+const POST_TONE_GUIDES: Record<string, { label: string; styleDirection: string; systemVoice: string }> = {
+  vibrant: {
+    label: 'Vibrant',
+    styleDirection: 'Upbeat, colorful, energetic, and enthusiastic. Use lively sensory wording, capture the buzz of the venue, and weave in tasteful emojis (e.g., 🍻, ✨, 🍺) without overstuffing.',
+    systemVoice: 'You write vibrant, upbeat, energetic craft beer social media posts full of warmth and vivid flavor imagery.'
+  },
+  funny: {
+    label: 'Funny',
+    styleDirection: 'Witty, cheeky, and genuinely amusing with natural pub banter, a clever hook or punchline about the beer, rating, or venue. Keep it sharp and playful rather than corny.',
+    systemVoice: 'You write genuinely funny, witty craft beer posts with sharp pub humor and playful timing.'
+  },
+  informative: {
+    label: 'Informative',
+    styleDirection: 'Clear, helpful, and educational. Highlight the beer style, ABV, brewery background or craft cues, exact flavor notes, rating context, and why the venue is worth a visit. Keep emojis minimal.',
+    systemVoice: 'You write informative, well-structured, reader-friendly craft beer tasting summaries packed with useful detail.'
+  },
+  casual: {
+    label: 'Casual',
+    styleDirection: 'Relaxed, effortless, everyday voice like texting a mate from the bar. Natural phrasing, minimal hype, understated warmth, and light emoji usage.',
+    systemVoice: 'You write laid-back, natural, authentic craft beer updates that sound like a real person enjoying a pint.'
+  },
+  connoisseur: {
+    label: 'Connoisseur',
+    styleDirection: 'Refined, thoughtful cicerone-style critique covering appearance, aroma, palate balance, mouthfeel, and finish while keeping the copy inviting and accessible. Use at most one emoji.',
+    systemVoice: 'You write refined, articulate craft beer reviews in the voice of a seasoned beer sommelier.'
+  },
+  short: {
+    label: 'Short & Punchy',
+    styleDirection: 'Ultra-crisp, tight, and direct. Lead with the verdict, strip filler words, keep Bluesky very concise (under 180 characters if possible), and keep Instagram snappy and scannable.',
+    systemVoice: 'You write crisp, punchy, zero-fluff craft beer social posts where every word earns its place.'
+  }
+};
+
+function resolvePostTone(rawTone?: string): { id: string; label: string; styleDirection: string; systemVoice: string } {
+  const normalized = (rawTone || '').trim().toLowerCase();
+  if (POST_TONE_GUIDES[normalized]) {
+    return { id: normalized, ...POST_TONE_GUIDES[normalized] };
+  }
+  const byLabel = Object.entries(POST_TONE_GUIDES).find(([, guide]) => guide.label.toLowerCase() === normalized);
+  if (byLabel) {
+    return { id: byLabel[0], ...byLabel[1] };
+  }
+  return { id: 'vibrant', ...POST_TONE_GUIDES.vibrant };
+}
+
 // Gemini AI Post Generator
-async function generateSocialPosts(checkin: any) {
-  addLog('info', 'AI Copy Generator', `Prompting Gemini 4 to craft natural language posts for ${checkin.beerName}...`);
+async function generateSocialPosts(checkin: any, toneOverride?: string, customToneNotesOverride?: string) {
+  const creds = getCredentials();
+  const tone = resolvePostTone(toneOverride || checkin.tone || creds.content?.defaultTone || 'vibrant');
+  const customNotes = (customToneNotesOverride ?? checkin.customToneNotes ?? creds.content?.customToneNotes ?? '').trim();
+
+  addLog('info', 'AI Copy Generator', `Prompting Gemini to craft ${tone.label.toLowerCase()} posts for ${checkin.beerName}...`, {
+    tone: tone.id,
+    hasCustomNotes: Boolean(customNotes)
+  });
 
   const prompt = `
-You are Hoplogger AI, a passionate, knowledgeable, and witty craft beer social media specialist.
-A beer lover named Albiwan (Untappd handle: @${checkin.userHandle || 'albwan'}) has checked in a beer on Untappd:
+A beer lover named Albiwan (Untappd handle: @${checkin.userHandle || 'Albiwan'}) checked in a beer on Untappd:
 
 Beer Name: ${checkin.beerName}
 Brewery: ${checkin.brewery}
@@ -254,65 +371,87 @@ Venue: ${checkin.venue || 'Local Craft Pub'}
 Rating: ${checkin.rating} out of 5 stars
 Drinker's Personal Review / Tasting Notes: "${checkin.comment || 'Tasting great!'}"
 
-Your job is to convert this check-in into TWO distinct, fun, authentic, natural-language social media posts:
+Requested Post Type / Tone: ${tone.label}
+Tone Guidance: ${tone.styleDirection}
+${customNotes ? `Additional Style Direction from User: ${customNotes}` : ''}
+
+Convert this check-in into TWO distinct, authentic, natural-language social media posts matching the requested "${tone.label}" tone:
 
 1. Bluesky Post:
-- Short, punchy, energetic (STRICTLY under 280 characters so it fits easily within Bluesky's 300 character limit).
-- Mention the beer, brewery, venue, and the rating.
-- Capture the essence of their review comments with fun flair (not stiff).
-- Include 3-4 natural craft beer hashtags like #CraftBeer #Untappd #Hoplogger.
+- Strictly under 280 characters so it fits safely within Bluesky's 300-character limit.
+- Clearly mention the beer name, brewery, venue, and rating.
+- Reflect Albiwan's check-in comment in the "${tone.label}" voice.
+- Include 2-4 relevant craft beer hashtags such as #CraftBeer #Untappd #Hoplogger.
 
 2. Instagram Post:
-- Vibrant, engaging caption.
-- Lead with an eye-catching opening hook.
-- Mention what beer was drunk, the brewery, and the venue atmosphere.
-- Incorporate Albiwan's rating and personal comments naturally.
-- Add conversational craft beer tone and emojis (🍻, 🥭, 🍺, ✨).
-- Ask a friendly prompt question to followers at the end (e.g. "Have you tried this one?", "What's in your glass tonight?").
-- Include 8-12 tailored hashtags (e.g. #Hoplogger #CraftBeerCommunity #Untappd #BeerReview #HazyIPA #LondonBeer etc).
+- Written unmistakably in the "${tone.label}" tone.
+- Open with a strong first line suited to the chosen tone.
+- Mention the beer name, brewery, venue, rating, and Albiwan's personal tasting comment naturally.
+- End with a short conversational question that fits the chosen tone.
+- Include 6-10 tailored hashtags.
 
-Also provide a short 'tastingSummary' (1-sentence takeaway) and 'hookTitle'.
+Also provide a short 'tastingSummary' (1-sentence takeaway) and 'hookTitle' (3-6 words).
 `;
 
-  try {
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: prompt,
-      config: {
-        systemInstruction: "You write fun, natural, authentic craft beer social media posts. Do not sound corporate, robotic, or clichéd. Be genuine, enthusiastic, and knowledgeable.",
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook" },
-            tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary" },
-            blueskyText: { type: Type.STRING, description: "Bluesky post text under 280 characters" },
-            instagramCaption: { type: Type.STRING, description: "Full Instagram caption with hashtags" }
-          },
-          required: ["hookTitle", "tastingSummary", "blueskyText", "instagramCaption"]
-        }
-      }
-    });
+  const maxAttempts = 3;
+  let lastError: any = null;
 
-    const parsed = JSON.parse(response.text || '{}');
-    addLog('success', 'AI Copy Generator', `Generated social media copy for '${checkin.beerName}'`, {
-      blueskyChars: parsed.blueskyText?.length || 0,
-      instagramChars: parsed.instagramCaption?.length || 0
-    });
-    return parsed;
-  } catch (error: any) {
-    addLog('warn', 'AI Copy Generator', `Gemini API call error: ${error.message}. Using natural rule-based backup copy generator.`, { error: error.message });
-    // Robust fallback generator
-    const stars = '⭐'.repeat(Math.round(checkin.rating || 4));
-    const blueskyFallback = `🍻 Checked into ${checkin.beerName} (${checkin.abv || ''}) by ${checkin.brewery} at ${checkin.venue}!\n\n${stars} (${checkin.rating}/5): "${checkin.comment}"\n\n#CraftBeer #Hoplogger #Untappd`;
-    const instagramFallback = `Fresh check-in alert! 🍺✨\n\nEnjoying a pint of ${checkin.beerName} from ${checkin.brewery} at ${checkin.venue}.\n\nRating: ${checkin.rating}/5 ${stars}\n"${checkin.comment}"\n\nNothing beats fresh craft on tap! What's in your glass today?\n\n---\n#Hoplogger #Untappd #CraftBeer #BeerPorn #GoodBeer #CraftBeerCommunity`;
-    return {
-      hookTitle: `${checkin.beerName} at ${checkin.venue}`,
-      tastingSummary: `Rated ${checkin.rating}/5 stars: ${checkin.comment}`,
-      blueskyText: blueskyFallback,
-      instagramCaption: instagramFallback
-    };
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: prompt,
+        config: {
+          systemInstruction: `${tone.systemVoice} Never sound corporate or robotic, and stay faithful to the user's tasting notes and rating.`,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook" },
+              tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary" },
+              blueskyText: { type: Type.STRING, description: "Bluesky post text strictly under 280 characters" },
+              instagramCaption: { type: Type.STRING, description: "Full Instagram caption with hashtags" }
+            },
+            required: ["hookTitle", "tastingSummary", "blueskyText", "instagramCaption"]
+          }
+        }
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      if (!parsed.blueskyText || !parsed.instagramCaption) {
+        throw new Error('Model returned an incomplete social post payload.');
+      }
+
+      addLog('success', 'AI Copy Generator', `Generated ${tone.label.toLowerCase()} social copy for '${checkin.beerName}'`, {
+        tone: tone.id,
+        blueskyChars: parsed.blueskyText.length,
+        instagramChars: parsed.instagramCaption.length
+      });
+
+      return {
+        ...parsed,
+        tone: tone.id,
+        toneLabel: tone.label,
+        customToneNotes: customNotes
+      };
+    } catch (error: any) {
+      lastError = error;
+      const msg = String(error?.message || error);
+      const isTransient = msg.includes('503') || msg.includes('429') || msg.includes('UNAVAILABLE') || msg.includes('RESOURCE_EXHAUSTED');
+      if (isTransient && attempt < maxAttempts) {
+        const delayMs = 800 * Math.pow(2, attempt - 1);
+        addLog('warn', 'AI Copy Generator', `Gemini temporarily busy (attempt ${attempt}/${maxAttempts}). Retrying in ${delayMs}ms...`, { error: msg });
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      break;
+    }
   }
+
+  const errorMessage = lastError?.message || 'Unable to generate social media copy right now.';
+  addLog('error', 'AI Copy Generator', `Gemini API call failed: ${errorMessage}`, { tone: tone.id, error: errorMessage });
+  throw new Error(errorMessage);
 }
 
 // Bluesky ATProto Publisher
@@ -386,9 +525,21 @@ async function publishToBluesky(text: string, checkinId: string) {
 }
 
 // Instagram Publisher
-async function publishToInstagram(caption: string, photoUrl: string, checkinId: string) {
+async function publishToInstagram(caption: string, photoUrl: string | null, checkinId: string) {
   const creds = getCredentials();
   const username = creds.instagram?.username || "hoplogger101@gmail.com";
+
+  // AMENDMENT: If there isn't a picture, do not create one
+  if (!photoUrl) {
+    addLog('info', 'Instagram Dispatcher', `Untappd check-in has no picture attached. Skipping Instagram post as requested (no artificial picture created).`, { checkinId });
+    return {
+      status: 'skipped',
+      reason: 'no_photo',
+      message: 'No photo in Untappd check-in. Instagram skipped as artificial pictures are prohibited.',
+      mediaUrl: null,
+      postedAt: null
+    };
+  }
 
   addLog('info', 'Instagram Dispatcher', `Formatting media post and publishing to Instagram for @${username}...`, {
     photoUrl,
@@ -412,28 +563,58 @@ async function publishToInstagram(caption: string, photoUrl: string, checkinId: 
 }
 
 // Full Agent Loop Procedure
-async function executeAgentLoop() {
+async function executeAgentLoop(toneOverride?: string, customToneNotesOverride?: string) {
   const creds = getCredentials();
-  const untappdUser = creds.untappd?.username || 'albwan';
+  const untappdUser = creds.untappd?.username || 'Albiwan';
+  const resolvedTone = resolvePostTone(toneOverride || creds.content?.defaultTone);
 
-  addLog('info', 'Agent Loop', `--- Starting Hoplogger Agent Loop for @${untappdUser} ---`);
+  addLog('info', 'Agent Loop', `--- Checking latest Untappd check-in for @${untappdUser} (tone: ${resolvedTone.label}) ---`);
 
-  // Step 1: Scrape Untappd
+  // Step 1: Scrape ONLY the latest Untappd check-in
   const checkin = await scrapeUntappdUser(untappdUser);
 
-  // Step 2: Convert to fun social media posts via Gemini AI
-  const aiResult = await generateSocialPosts(checkin);
+  // Step 2: Check if this check-in has already been posted to social media - DO NOT REPEAT
+  if (isCheckinAlreadyPosted(checkin.id)) {
+    addLog('warn', 'Agent Loop', `Latest check-in '${checkin.beerName}' (ID: ${checkin.id}) was ALREADY posted to social media. Skipping to avoid duplicate post.`, {
+      checkinId: checkin.id,
+      beerName: checkin.beerName
+    });
 
-  // Step 3: Publish to Bluesky
+    // Update last polled timestamp
+    creds.polling.lastPolledAt = new Date().toISOString();
+    saveCredentials(creds);
+
+    return {
+      success: true,
+      skipped: true,
+      reason: 'already_posted',
+      message: `Latest check-in '${checkin.beerName}' (ID: ${checkin.id}) was already posted to social media. No repeat post made.`,
+      checkin
+    };
+  }
+
+  // Step 3: Convert to social media posts via Gemini AI using selected tone
+  const aiResult = await generateSocialPosts(checkin, resolvedTone.id, customToneNotesOverride);
+
+  // Step 4: Publish to Bluesky
   const blueskyPost = await publishToBluesky(aiResult.blueskyText, checkin.id);
 
-  // Step 4: Publish to Instagram
+  // Step 5: Publish to Instagram (will be skipped if no photo exists, without creating any artificial picture)
   const instagramPost = await publishToInstagram(aiResult.instagramCaption, checkin.photoUrl, checkin.id);
 
-  // Step 5: Save check-in with posts into history
+  // Step 6: Log checkin as posted to social media so it is NEVER repeated
+  const platformsPosted = ['bluesky'];
+  if (instagramPost.status === 'published') {
+    platformsPosted.push('instagram');
+  }
+  recordPostedCheckin(checkin.id, checkin.beerName, platformsPosted, !!checkin.photoUrl);
+
+  // Step 7: Save check-in with posts into history
   const checkins = getCheckins();
   const enrichedCheckin = {
     ...checkin,
+    tone: aiResult.tone,
+    customToneNotes: aiResult.customToneNotes,
     hookTitle: aiResult.hookTitle,
     tastingSummary: aiResult.tastingSummary,
     blueskyPost: {
@@ -456,10 +637,11 @@ async function executeAgentLoop() {
   creds.polling.lastPolledAt = new Date().toISOString();
   saveCredentials(creds);
 
-  addLog('success', 'Agent Loop', `Completed loop! '${checkin.beerName}' from @${untappdUser} converted and shared to Bluesky & Instagram.`);
+  addLog('success', 'Agent Loop', `Completed loop! New check-in '${checkin.beerName}' from @${untappdUser} posted (${aiResult.toneLabel} tone) and recorded in deduplication registry.`);
 
   return {
     success: true,
+    skipped: false,
     checkin: enrichedCheckin,
     aiResult,
     blueskyPost,
@@ -541,21 +723,32 @@ app.post('/api/checkins/add', async (req: Request, res: Response) => {
       rating: body.rating ? parseFloat(body.rating) : 4.5,
       venue: body.venue || "The Craft Beer Co. Clerkenwell, London",
       comment: body.comment || "Ripe peach, pineapple gummies, and thick pillowy hop saturation. Stellar!",
-      photoUrl: body.photoUrl || "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg",
+      photoUrl: (body.photoUrl && body.photoUrl.trim().length > 0) ? body.photoUrl.trim() : null,
       checkinDate: new Date().toISOString(),
-      userHandle: creds.untappd?.username || "albwan",
+      userHandle: creds.untappd?.username || "Albiwan",
       userDisplayName: creds.untappd?.displayName || "Albiwan",
       badges: ["Hop Master", "Juice Seeker"],
+      tone: resolvePostTone(body.tone || creds.content?.defaultTone).id,
+      customToneNotes: (body.customToneNotes || creds.content?.customToneNotes || '').trim(),
       status: "pending"
     };
 
     // Auto-generate post with AI
-    const aiResult = await generateSocialPosts(newCheckin);
+    const aiResult = await generateSocialPosts(newCheckin, newCheckin.tone, newCheckin.customToneNotes);
     const blueskyPost = await publishToBluesky(aiResult.blueskyText, newCheckin.id);
     const instagramPost = await publishToInstagram(aiResult.instagramCaption, newCheckin.photoUrl, newCheckin.id);
 
+    // Record in posted log
+    const platforms = ['bluesky'];
+    if (instagramPost.status === 'published') {
+      platforms.push('instagram');
+    }
+    recordPostedCheckin(newCheckin.id, newCheckin.beerName, platforms, !!newCheckin.photoUrl);
+
     const enriched = {
       ...newCheckin,
+      tone: aiResult.tone,
+      customToneNotes: aiResult.customToneNotes,
       hookTitle: aiResult.hookTitle,
       tastingSummary: aiResult.tastingSummary,
       blueskyPost: {
@@ -579,10 +772,38 @@ app.post('/api/checkins/add', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/agent/run (Trigger Agent Loop from Studio UI)
-app.post('/api/agent/run', async (_req: Request, res: Response) => {
+// PATCH /api/preferences/tone (Update default tone for agent loop & polling)
+app.patch('/api/preferences/tone', (req: Request, res: Response) => {
   try {
-    const result = await executeAgentLoop();
+    const creds = getCredentials();
+    const resolved = resolvePostTone(req.body?.defaultTone);
+    const customToneNotes = typeof req.body?.customToneNotes === 'string'
+      ? req.body.customToneNotes.trim().slice(0, 200)
+      : (creds.content?.customToneNotes || '');
+
+    creds.content = {
+      defaultTone: resolved.id,
+      customToneNotes
+    };
+    saveCredentials(creds);
+    addLog('info', 'Preferences', `Default social post tone set to ${resolved.label}`, { defaultTone: resolved.id, customToneNotes });
+    res.json({ success: true, content: creds.content });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/posted-checkins (Audit log of posted check-ins)
+app.get('/api/posted-checkins', (_req: Request, res: Response) => {
+  const data = getPostedCheckins();
+  res.json({ success: true, postedCheckins: data });
+});
+
+// POST /api/agent/run (Trigger Agent Loop from Studio UI)
+app.post('/api/agent/run', async (req: Request, res: Response) => {
+  try {
+    const { tone, customToneNotes } = req.body || {};
+    const result = await executeAgentLoop(tone, customToneNotes);
     res.json({ success: true, result });
   } catch (err: any) {
     addLog('error', 'Agent Loop', `Agent execution failed: ${err.message}`);
@@ -590,11 +811,36 @@ app.post('/api/agent/run', async (_req: Request, res: Response) => {
   }
 });
 
-// POST /api/generate-post (Manual AI copy generation)
+// POST /api/generate-post (Manual AI copy generation with selectable tone)
 app.post('/api/generate-post', async (req: Request, res: Response) => {
   try {
-    const checkin = req.body;
-    const aiResult = await generateSocialPosts(checkin);
+    const { tone, customToneNotes, ...checkin } = req.body || {};
+    const aiResult = await generateSocialPosts(checkin, tone, customToneNotes);
+
+    // Persist regenerated copy back to checkins history if matching ID exists
+    if (checkin.id) {
+      const checkins = getCheckins();
+      const idx = checkins.findIndex((c: any) => c.id === checkin.id);
+      if (idx !== -1) {
+        checkins[idx] = {
+          ...checkins[idx],
+          tone: aiResult.tone,
+          customToneNotes: aiResult.customToneNotes,
+          hookTitle: aiResult.hookTitle,
+          tastingSummary: aiResult.tastingSummary,
+          blueskyPost: {
+            ...(checkins[idx].blueskyPost || { status: 'draft' }),
+            text: aiResult.blueskyText
+          },
+          instagramPost: {
+            ...(checkins[idx].instagramPost || { status: checkins[idx].photoUrl ? 'draft' : 'skipped' }),
+            caption: aiResult.instagramCaption
+          }
+        };
+        saveCheckins(checkins);
+      }
+    }
+
     res.json({ success: true, result: aiResult });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });

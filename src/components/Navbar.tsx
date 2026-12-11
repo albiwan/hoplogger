@@ -81,12 +81,12 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span>Credentials File</span>
           </button>
           <a
-            href={`https://untappd.com/user/${untappdUser || 'albwan'}`}
+            href={`https://untappd.com/user/${untappdUser || 'Albiwan'}`}
             target="_blank"
             rel="noopener noreferrer"
             className="whitespace-nowrap shrink-0 text-stone-400 hover:text-stone-200 transition-colors flex items-center gap-1 text-xs"
           >
-            <span>@{untappdUser || 'albwan'}</span>
+            <span>@{untappdUser || 'Albiwan'}</span>
             <ExternalLink className="w-3 h-3" />
           </a>
         </nav>

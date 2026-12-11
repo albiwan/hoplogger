@@ -1,17 +1,19 @@
 import React, { useState } from 'react';
 import { Search, Beer, MapPin, Star, ExternalLink, ArrowRight, Filter, Eye } from 'lucide-react';
-import { Checkin } from '../types';
+import { Checkin, POST_TONES } from '../types';
 
 interface CheckinsHistoryProps {
   checkins: Checkin[];
   selectedCheckinId: string;
   onSelectCheckin: (checkin: Checkin) => void;
+  untappdUser?: string;
 }
 
 export const CheckinsHistory: React.FC<CheckinsHistoryProps> = ({
   checkins,
   selectedCheckinId,
   onSelectCheckin,
+  untappdUser = 'Albiwan',
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [platformFilter, setPlatformFilter] = useState<'all' | 'bluesky' | 'instagram'>('all');
@@ -46,7 +48,7 @@ export const CheckinsHistory: React.FC<CheckinsHistoryProps> = ({
             </span>
           </h3>
           <p className="text-xs text-stone-400 mt-0.5">
-            Archived Untappd check-ins for @albwan with generated Bluesky & Instagram posts.
+            Archived Untappd check-ins for @{untappdUser} with generated Bluesky & Instagram posts.
           </p>
         </div>
 
@@ -119,14 +121,21 @@ export const CheckinsHistory: React.FC<CheckinsHistoryProps> = ({
                 }`}
               >
                 <div>
-                  {/* Photo & Rating Banner */}
-                  <div className="relative aspect-16/9 rounded-lg overflow-hidden mb-3 bg-stone-900">
-                    <img
-                      src={item.photoUrl}
-                      alt={item.beerName}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
+                  {/* Photo & Rating Banner or Text-Only Box */}
+                  <div className="relative aspect-16/9 rounded-lg overflow-hidden mb-3 bg-stone-900 flex items-center justify-center">
+                    {item.photoUrl ? (
+                      <img
+                        src={item.photoUrl}
+                        alt={item.beerName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-stone-900 border border-stone-800 flex flex-col items-center justify-center p-3 text-stone-500">
+                        <Beer className="w-6 h-6 mb-1 text-amber-500/40" />
+                        <span className="text-[10px] text-stone-400 font-medium">Text-only review</span>
+                      </div>
+                    )}
                     <div className="absolute top-2 right-2 flex items-center gap-1 bg-stone-950/90 text-amber-400 text-xs px-2 py-0.5 rounded font-mono font-bold border border-amber-500/30">
                       <Star className="w-3 h-3 fill-current" />
                       <span>{item.rating.toFixed(2)}</span>
@@ -170,6 +179,7 @@ export const CheckinsHistory: React.FC<CheckinsHistoryProps> = ({
                   </div>
 
                   <span className="text-stone-400 font-mono">
+                    {item.tone ? `${POST_TONES.find((t) => t.id === item.tone)?.label || item.tone} · ` : ''}
                     {new Date(item.checkinDate).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                   </span>
                 </div>

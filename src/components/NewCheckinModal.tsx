@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
-import { X, Beer, MapPin, Star, Sparkles, Send, Image as ImageIcon } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Beer, Sparkles } from 'lucide-react';
+import { POST_TONES, PostTone } from '../types';
 
 interface NewCheckinModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (checkinData: any) => Promise<void>;
   isSubmitting: boolean;
+  defaultTone?: PostTone;
 }
 
 export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
@@ -13,6 +15,7 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
   onClose,
   onSubmit,
   isSubmitting,
+  defaultTone = 'vibrant',
 }) => {
   const [beerName, setBeerName] = useState('Putty Double IPA');
   const [brewery, setBrewery] = useState('Verdant Brewing Co');
@@ -21,11 +24,20 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
   const [venue, setVenue] = useState('The Craft Beer Co. Clerkenwell, London');
   const [rating, setRating] = useState('4.75');
   const [comment, setComment] = useState('The annual release that never misses! Intense mango pulp, crushed pineapple, candied citrus, and a lush velvety oat body.');
-  const [photoUrl, setPhotoUrl] = useState('/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg');
+  const [photoUrl, setPhotoUrl] = useState<string | null>('/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg');
+  const [tone, setTone] = useState<PostTone>(defaultTone);
+  const [customToneNotes, setCustomToneNotes] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setTone(defaultTone);
+    }
+  }, [isOpen, defaultTone]);
 
   if (!isOpen) return null;
 
   const samplePhotos = [
+    { label: 'No Photo (Text-Only)', url: null },
     { label: 'Hazy DIPA Pint', url: '/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg' },
     { label: 'Stout Pour', url: '/src/assets/images/hoplogger_craft_pour_1796988917837.jpg' },
     { label: 'Tasting Flight & Pub', url: '/src/assets/images/hoplogger_hero_banner_1796988916882.jpg' },
@@ -42,6 +54,8 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
       rating: parseFloat(rating),
       comment,
       photoUrl,
+      tone,
+      customToneNotes,
     });
     onClose();
   };
@@ -167,15 +181,46 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
               />
             </div>
 
+            <div>
+              <label className="text-xs font-medium text-stone-300 block mb-1">
+                Post Tone
+              </label>
+              <select
+                value={tone}
+                onChange={(e) => setTone(e.target.value as PostTone)}
+                className="w-full bg-stone-950 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 focus:outline-none focus:border-amber-400"
+              >
+                {POST_TONES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label} — {t.description}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-stone-300 block mb-1">
+                Optional Style Note
+              </label>
+              <input
+                type="text"
+                value={customToneNotes}
+                onChange={(e) => setCustomToneNotes(e.target.value)}
+                maxLength={200}
+                placeholder="e.g. cheeky Friday night vibe"
+                className="w-full bg-stone-950 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+
             {/* Photo Choice */}
             <div className="sm:col-span-2 space-y-2">
               <label className="text-xs font-medium text-stone-300 block">
                 Check-in Photo
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {samplePhotos.map((photo) => (
                   <div
-                    key={photo.url}
+                    key={photo.label}
                     onClick={() => setPhotoUrl(photo.url)}
                     className={`border rounded-lg p-1.5 cursor-pointer transition-all ${
                       photoUrl === photo.url
@@ -183,11 +228,17 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
                         : 'border-stone-800 hover:border-stone-700 bg-stone-950'
                     }`}
                   >
-                    <img
-                      src={photo.url}
-                      alt={photo.label}
-                      className="w-full h-16 object-cover rounded mb-1"
-                    />
+                    {photo.url ? (
+                      <img
+                        src={photo.url}
+                        alt={photo.label}
+                        className="w-full h-14 object-cover rounded mb-1"
+                      />
+                    ) : (
+                      <div className="w-full h-14 bg-stone-900 border border-stone-800 rounded mb-1 flex items-center justify-center text-stone-400">
+                        <Beer className="w-5 h-5 text-amber-500/60" />
+                      </div>
+                    )}
                     <span className="text-[10px] text-stone-300 block text-center truncate">
                       {photo.label}
                     </span>

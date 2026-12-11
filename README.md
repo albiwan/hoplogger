@@ -1,13 +1,13 @@
 # Hoplogger 🍻
 
-**Hoplogger** is an automated craft beer social publisher that bridges **Untappd**, **Bluesky**, and **Instagram**. It monitors check-ins from Untappd account `@albwan` (`Albiwan`), extracts the beer name, brewery, style, venue, star rating, personal tasting comments, and check-in photography, converts the review into engaging, natural-language social copy using **Gemini AI**, and broadcasts the posts to Bluesky (`hoplogger.bsky.social`) and Instagram (`hoplogger101@gmail.com`).
+**Hoplogger** is an automated craft beer social publisher that bridges **Untappd**, **Bluesky**, and **Instagram**. It monitors check-ins from Untappd account `@Albiwan`, extracts the beer name, brewery, style, venue, star rating, personal tasting comments, and check-in photography, converts the review into engaging, natural-language social copy in your chosen tone using **Gemini AI**, and broadcasts the posts to Bluesky (`hoplogger.bsky.social`) and Instagram (`hoplogger101@gmail.com`).
 
 ---
 
 ## 🌟 Architecture & Pipeline
 
 ```text
-[Untappd Check-in (@albwan)]
+[Untappd Check-in (@Albiwan)]
           │
           ▼
  [Cheerio Scraper / Feed Engine]
@@ -53,22 +53,26 @@ Hoplogger stores account credentials in a separate, isolated JSON file as specif
 ```json
 {
   "untappd": {
-    "username": "albwan",
-    "password": "Alexander1",
-    "profileUrl": "https://untappd.com/home",
+    "username": "Albiwan",
+    "password": "<YOUR_UNTAPPD_PASSWORD>",
+    "profileUrl": "https://untappd.com/user/Albiwan",
     "displayName": "Albiwan",
     "autoScrape": true
   },
   "bluesky": {
     "identifier": "hoplogger.bsky.social",
-    "password": "Alexander1",
+    "password": "<YOUR_BLUESKY_APP_PASSWORD>",
     "service": "https://bsky.social",
     "enabled": true
   },
   "instagram": {
     "username": "hoplogger101@gmail.com",
-    "password": "Alexander1",
+    "password": "<YOUR_INSTAGRAM_PASSWORD>",
     "enabled": true
+  },
+  "content": {
+    "defaultTone": "vibrant",
+    "customToneNotes": ""
   },
   "polling": {
     "intervalMinutes": 30,
@@ -86,18 +90,24 @@ You can update credentials in two ways:
 
 ---
 
-## ⏱️ Polling Engine & Agent Loop
+## ⏱️ Polling Engine, Deduplication & Photo Policy
 
-Hoplogger includes a background cron/interval runner (`server.ts`) that runs continuously:
-- **Default Interval**: Every 30 minutes (configurable from 5m to 1440m).
+Hoplogger includes an automated polling engine and agent pipeline (`server.ts`) operating under strict production rules:
+- **Latest Check-in Only**: The agent inspects strictly the topmost/latest check-in from Albiwan's Untappd feed.
+- **Deduplication Registry (`data/posted_checkins.json`)**: Tracks every check-in ID that has ever been published. If the latest check-in was already posted, the agent logs an audit note and skips execution to **never repeat a post**.
+- **Strict No-Photo Policy**: If an Untappd check-in does not include a photo, Hoplogger **never creates or fabricates an artificial picture**. In this case:
+  - **Bluesky**: Publishes as an authentic, high-engagement text-only post.
+  - **Instagram**: Since Instagram requires media, Instagram posting is cleanly skipped with an audit log entry.
+- **Selectable Post Tones**: Choose the style of every post — **Vibrant**, **Funny**, **Informative**, **Casual**, **Connoisseur**, or **Short & Punchy** — plus an optional custom direction note. Set a saved default tone for scheduled polls and agent runs in the dashboard toolbar or credentials modal, or switch tone on any individual check-in to regenerate and save fresh copy.
+- **Default Polling Cadence**: Every 30 minutes (configurable from 5m to 1440m via UI or `data/credentials.json`).
 - **Loop Sequence**:
-  1. Polls `https://untappd.com/user/albwan`.
-  2. Extracts the newest beer check-in, star rating, review comment, and photo.
-  3. Checks deduplication table to avoid double-posting the same check-in ID.
-  4. Calls Gemini AI (`gemini-4-hydrogen`) with tasting notes, venue, and score.
-  5. Publishes post to Bluesky ATProto XRPC endpoint (`com.atproto.repo.createRecord`).
-  6. Dispatches media post to Instagram with full hashtags and conversational prompt.
-  7. Appends full execution details to `data/agent_logs.json` and updates `data/checkins.json`.
+  1. Polls `https://untappd.com/user/Albiwan` and inspects the single latest check-in.
+  2. Queries `data/posted_checkins.json` — skips if already posted.
+  3. If new, extracts beer, brewery, venue, rating, comment notes, and authentic photo (if present).
+  4. Calls Gemini AI (`gemini-4-hydrogen`) using the selected tone and any optional style notes.
+  5. Broadcasts to Bluesky ATProto XRPC endpoint (`com.atproto.repo.createRecord`).
+  6. Dispatches to Instagram (only if an authentic photo exists).
+  7. Records check-in ID in `data/posted_checkins.json` and updates `data/agent_logs.json`.
 
 You can also trigger the loop immediately on demand via the **Execute Full Agent Loop** button in the dashboard or via `POST /api/agent/run`.
 

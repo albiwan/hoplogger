@@ -6,7 +6,7 @@ import { CheckinsHistory } from './components/CheckinsHistory';
 import { AgentLogs } from './components/AgentLogs';
 import { CredentialsModal } from './components/CredentialsModal';
 import { NewCheckinModal } from './components/NewCheckinModal';
-import { Checkin, AppCredentials, AgentLog } from './types';
+import { Checkin, AppCredentials, AgentLog, POST_TONES, PostTone } from './types';
 import { Beer, CheckCircle2, AlertCircle, Info, ExternalLink } from 'lucide-react';
 
 export default function App() {
@@ -109,13 +109,27 @@ export default function App() {
       setActiveAgentStep(4);
 
       // Step 4: Instagram Dispatch & Complete
-      const res = await fetch('/api/agent/run', { method: 'POST' });
+      const activeTone = credentials?.content?.defaultTone || 'vibrant';
+      const activeNotes = credentials?.content?.customToneNotes || '';
+      const res = await fetch('/api/agent/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tone: activeTone, customToneNotes: activeNotes }),
+      });
       const data = await res.json();
 
-      if (data.success && data.result?.checkin) {
+      if (!res.ok || !data.success) {
+        showToast(`Agent loop error: ${data.error || 'Could not complete run.'}`, 'error');
+      } else if (data.result?.skipped) {
+        if (data.result.checkin) {
+          setSelectedCheckin(data.result.checkin);
+        }
+        await fetchData();
+        showToast(`Notice: '${data.result.checkin?.beerName || 'Latest check-in'}' was already posted. No repeat post made.`, 'info');
+      } else if (data.result?.checkin) {
         setSelectedCheckin(data.result.checkin);
         await fetchData();
-        showToast(`Loop finished! Posted "${data.result.checkin.beerName}" to Bluesky & Instagram.`);
+        showToast(`Loop finished! Posted "${data.result.checkin.beerName}" to Bluesky${data.result.checkin.photoUrl ? ' & Instagram' : ' (Instagram skipped: no photo)'}.`);
       } else {
         showToast('Agent loop executed and recorded in logs.', 'info');
       }
@@ -128,20 +142,54 @@ export default function App() {
     }
   };
 
+  // Update default post tone preference
+  const handleChangeDefaultTone = async (newTone: PostTone) => {
+    const label = POST_TONES.find((t) => t.id === newTone)?.label || newTone;
+    setCredentials((prev) =>
+      prev
+        ? {
+            ...prev,
+            content: {
+              defaultTone: newTone,
+              customToneNotes: prev.content?.customToneNotes || '',
+            },
+          }
+        : prev
+    );
+    try {
+      const res = await fetch('/api/preferences/tone', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ defaultTone: newTone }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(`Default post tone updated to ${label}.`);
+      } else {
+        showToast(`Could not save default tone: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Could not save default tone: ${err.message}`, 'error');
+    }
+  };
+
   // Regenerate copy for a checkin
-  const handleRegenerateCopy = async (checkin: Checkin, tone?: string) => {
+  const handleRegenerateCopy = async (checkin: Checkin, tone: PostTone, customToneNotes?: string) => {
     setIsGenerating(true);
+    const label = POST_TONES.find((t) => t.id === tone)?.label || tone;
     try {
       const res = await fetch('/api/generate-post', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...checkin, tone }),
+        body: JSON.stringify({ ...checkin, tone, customToneNotes }),
       });
       const data = await res.json();
 
-      if (data.success && data.result) {
-        const updated = {
+      if (res.ok && data.success && data.result) {
+        const updated: Checkin = {
           ...checkin,
+          tone: data.result.tone || tone,
+          customToneNotes: data.result.customToneNotes ?? customToneNotes,
           hookTitle: data.result.hookTitle,
           tastingSummary: data.result.tastingSummary,
           blueskyPost: {
@@ -149,7 +197,7 @@ export default function App() {
             text: data.result.blueskyText,
           },
           instagramPost: {
-            status: checkin.instagramPost?.status || 'draft',
+            status: checkin.instagramPost?.status || (checkin.photoUrl ? 'draft' : 'skipped'),
             caption: data.result.instagramCaption,
             mediaUrl: checkin.photoUrl,
           },
@@ -157,7 +205,9 @@ export default function App() {
 
         setSelectedCheckin(updated);
         setCheckins((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-        showToast(`AI generated new ${tone || 'witty'} social copy!`);
+        showToast(`Generated ${label.toLowerCase()} social copy.`);
+      } else {
+        showToast(`Copy generation failed: ${data.error || 'Please try again.'}`, 'error');
       }
     } catch (err: any) {
       showToast(`Copy generation failed: ${err.message}`, 'error');
@@ -200,7 +250,7 @@ export default function App() {
   };
 
   // Publish to Instagram
-  const handlePublishInstagram = async (caption: string, photoUrl: string, checkinId: string) => {
+  const handlePublishInstagram = async (caption: string, photoUrl: string | null, checkinId: string) => {
     setIsPublishing(true);
     try {
       const res = await fetch('/api/publish/instagram', {
@@ -284,11 +334,13 @@ export default function App() {
         body: JSON.stringify(formData),
       });
       const data = await res.json();
-      if (data.success && data.checkin) {
+      if (res.ok && data.success && data.checkin) {
         setCheckins((prev) => [data.checkin, ...prev]);
         setSelectedCheckin(data.checkin);
         showToast(`Created & published check-in for "${data.checkin.beerName}"!`);
         await fetchData();
+      } else {
+        showToast(`Failed to add check-in: ${data.error || 'Please try again.'}`, 'error');
       }
     } catch (err: any) {
       showToast(`Failed to add checkin: ${err.message}`, 'error');
@@ -325,7 +377,7 @@ export default function App() {
         onOpenCredentials={() => setIsCredentialsModalOpen(true)}
         isDarkMode={isDarkMode}
         onToggleTheme={() => setIsDarkMode(!isDarkMode)}
-        untappdUser={credentials?.untappd?.username || 'albwan'}
+        untappdUser={credentials?.untappd?.username || 'Albiwan'}
       />
 
       {/* Main Content Viewport */}
@@ -336,6 +388,8 @@ export default function App() {
           activeStep={activeAgentStep}
           onRunAgent={handleRunAgent}
           credentials={credentials}
+          defaultTone={credentials?.content?.defaultTone || 'vibrant'}
+          onChangeDefaultTone={handleChangeDefaultTone}
           onTogglePolling={handleTogglePolling}
           onOpenNewCheckinModal={() => setIsNewCheckinModalOpen(true)}
           onOpenCredentials={() => setIsCredentialsModalOpen(true)}
@@ -347,6 +401,7 @@ export default function App() {
           <div className="space-y-6">
             <CheckinViewer
               checkin={selectedCheckin}
+              defaultTone={credentials?.content?.defaultTone || 'vibrant'}
               onRegenerateCopy={handleRegenerateCopy}
               onPublishBluesky={handlePublishBluesky}
               onPublishInstagram={handlePublishInstagram}
@@ -358,6 +413,7 @@ export default function App() {
             <CheckinsHistory
               checkins={checkins}
               selectedCheckinId={selectedCheckin?.id || ''}
+              untappdUser={credentials?.untappd?.username || 'Albiwan'}
               onSelectCheckin={(c) => {
                 setSelectedCheckin(c);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -372,6 +428,7 @@ export default function App() {
             <CheckinsHistory
               checkins={checkins}
               selectedCheckinId={selectedCheckin?.id || ''}
+              untappdUser={credentials?.untappd?.username || 'Albiwan'}
               onSelectCheckin={(c) => {
                 setSelectedCheckin(c);
                 setActiveTab('dashboard');
@@ -408,7 +465,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-4">
-            <span>Untappd: <strong className="text-stone-300">@{credentials?.untappd?.username || 'albwan'}</strong></span>
+            <span>Untappd: <strong className="text-stone-300">@{credentials?.untappd?.username || 'Albiwan'}</strong></span>
             <span>Bluesky: <strong className="text-stone-300">{credentials?.bluesky?.identifier || 'hoplogger.bsky.social'}</strong></span>
             <span>Instagram: <strong className="text-stone-300">{credentials?.instagram?.username || 'hoplogger101@gmail.com'}</strong></span>
           </div>
@@ -430,6 +487,7 @@ export default function App() {
         onClose={() => setIsNewCheckinModalOpen(false)}
         onSubmit={handleSubmitNewCheckin}
         isSubmitting={isSubmittingCheckin}
+        defaultTone={credentials?.content?.defaultTone || 'vibrant'}
       />
     </div>
   );

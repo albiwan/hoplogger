@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Beer,
   MapPin,
@@ -19,19 +19,21 @@ import {
   Layers,
   Award
 } from 'lucide-react';
-import { Checkin } from '../types';
+import { Checkin, POST_TONES, PostTone } from '../types';
 
 interface CheckinViewerProps {
   checkin: Checkin | null;
-  onRegenerateCopy: (checkin: Checkin, tone?: string) => Promise<void>;
+  defaultTone: PostTone;
+  onRegenerateCopy: (checkin: Checkin, tone: PostTone, customToneNotes?: string) => Promise<void>;
   onPublishBluesky: (text: string, checkinId: string) => Promise<void>;
-  onPublishInstagram: (caption: string, photoUrl: string, checkinId: string) => Promise<void>;
+  onPublishInstagram: (caption: string, photoUrl: string | null, checkinId: string) => Promise<void>;
   isGenerating: boolean;
   isPublishing: boolean;
 }
 
 export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   checkin,
+  defaultTone,
   onRegenerateCopy,
   onPublishBluesky,
   onPublishInstagram,
@@ -39,8 +41,14 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   isPublishing,
 }) => {
   const [activePlatform, setActivePlatform] = useState<'bluesky' | 'instagram' | 'both'>('both');
-  const [selectedTone, setSelectedTone] = useState<string>('Passionate & Witty');
+  const [selectedTone, setSelectedTone] = useState<PostTone>(checkin?.tone || defaultTone || 'vibrant');
+  const [customNotes, setCustomNotes] = useState<string>(checkin?.customToneNotes || '');
   const [copiedType, setCopiedType] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedTone(checkin?.tone || defaultTone || 'vibrant');
+    setCustomNotes(checkin?.customToneNotes || '');
+  }, [checkin?.id, checkin?.tone, checkin?.customToneNotes, defaultTone]);
 
   if (!checkin) {
     return (
@@ -60,12 +68,7 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
     setTimeout(() => setCopiedType(null), 2000);
   };
 
-  const tones = [
-    'Passionate & Witty',
-    'Hype Craft Bro',
-    'Sommelier Critique',
-    'Short & Punchy',
-  ];
+  const activeToneMeta = POST_TONES.find((t) => t.id === selectedTone) || POST_TONES[0];
 
   const blueskyChars = checkin.blueskyPost?.text?.length || 0;
   const blueskyMax = 300;
@@ -74,47 +77,82 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   return (
     <div className="space-y-4">
       {/* Section Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold tracking-tight text-stone-100 flex items-center gap-2">
-            <span>Untappd Check-in & Social Post Transformation</span>
-            <span className="text-xs font-mono font-normal text-amber-400 bg-amber-950/60 border border-amber-800/60 px-2 py-0.5 rounded">
-              {checkin.userDisplayName || 'Albiwan'} (@{checkin.userHandle || 'albwan'})
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-bold tracking-tight text-stone-100 flex items-center gap-2">
+              <span>Untappd Check-in & Social Post Transformation</span>
+              <span className="text-xs font-mono font-normal text-amber-400">
+                @{checkin.userHandle || 'Albiwan'}
+              </span>
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400 mt-1">
+              <span>Review ID: <strong className="font-mono text-stone-300">{checkin.id}</strong></span>
+              <span aria-hidden="true">·</span>
+              <span>{new Date(checkin.checkinDate).toLocaleDateString()}</span>
+              <span aria-hidden="true">·</span>
+              <span>Tone: <strong className="text-amber-400">{activeToneMeta.label}</strong></span>
+              <span aria-hidden="true">·</span>
+              <span>{checkin.source || 'Untappd Feed'}</span>
+            </div>
+          </div>
+
+          {/* Post Type / Tone Switcher */}
+          <div className="flex flex-wrap items-center gap-1 bg-stone-900 border border-stone-800 p-1 rounded-lg text-xs">
+            <span className="text-stone-400 text-[11px] px-2 flex items-center gap-1 whitespace-nowrap shrink-0">
+              <Sliders className="w-3 h-3 text-amber-400" />
+              <span>Tone:</span>
             </span>
-          </h2>
-          <div className="flex items-center gap-2 text-xs text-stone-400 mt-1">
-            <span>Untappd Review ID: <strong className="font-mono text-stone-300">{checkin.id}</strong></span>
-            <span aria-hidden="true">·</span>
-            <span>Checked in {new Date(checkin.checkinDate).toLocaleDateString()}</span>
-            <span aria-hidden="true">·</span>
-            <span>Source: <span className="text-amber-400">{checkin.source || 'Untappd Feed'}</span></span>
+            {POST_TONES.map((tone) => (
+              <button
+                key={tone.id}
+                title={tone.description}
+                onClick={() => {
+                  setSelectedTone(tone.id);
+                  onRegenerateCopy(checkin, tone.id, customNotes);
+                }}
+                disabled={isGenerating}
+                className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
+                  selectedTone === tone.id
+                    ? 'bg-amber-400 text-stone-950 font-semibold'
+                    : 'text-stone-300 hover:text-white hover:bg-stone-800'
+                }`}
+              >
+                {tone.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* AI Tone Switcher */}
-        <div className="flex items-center gap-1.5 bg-stone-900 border border-stone-800 p-1 rounded-lg text-xs">
-          <span className="text-stone-400 text-[11px] px-2 flex items-center gap-1">
-            <Sliders className="w-3 h-3 text-amber-400" />
-            <span>Tone:</span>
+        {/* Optional Custom Tone / Direction Strip */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onRegenerateCopy(checkin, selectedTone, customNotes);
+          }}
+          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-stone-900/70 border border-stone-800 rounded-lg px-3 py-2"
+        >
+          <span className="text-xs text-stone-400 whitespace-nowrap shrink-0">
+            {activeToneMeta.description}
           </span>
-          {tones.map((tone) => (
+          <div className="flex items-center gap-2 flex-1 sm:justify-end">
+            <input
+              type="text"
+              value={customNotes}
+              onChange={(e) => setCustomNotes(e.target.value)}
+              maxLength={200}
+              placeholder="Optional direction (e.g. mention Friday night, add a pun)..."
+              className="w-full sm:max-w-sm bg-stone-950 border border-stone-800 rounded-md px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+            />
             <button
-              key={tone}
-              onClick={() => {
-                setSelectedTone(tone);
-                onRegenerateCopy(checkin, tone);
-              }}
+              type="submit"
               disabled={isGenerating}
-              className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                selectedTone === tone
-                  ? 'bg-amber-400 text-stone-950 font-semibold'
-                  : 'text-stone-300 hover:text-white hover:bg-stone-800'
-              }`}
+              className="px-3 py-1.5 rounded-md text-xs font-semibold bg-stone-800 hover:bg-stone-700 text-amber-300 border border-stone-700 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
             >
-              {tone}
+              {isGenerating ? 'Writing...' : 'Apply Style'}
             </button>
-          ))}
-        </div>
+          </div>
+        </form>
       </div>
 
       {/* Main Comparison Grid */}
@@ -127,12 +165,12 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
               <div className="w-5 h-5 rounded bg-amber-500/20 text-amber-400 flex items-center justify-center">
                 <Beer className="w-3 h-3" />
               </div>
-              <span className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+              <span className="text-xs font-semibold tracking-wide text-amber-400">
                 Untappd Check-in
               </span>
             </div>
             <a
-              href={`https://untappd.com/user/${checkin.userHandle || 'albwan'}`}
+              href={`https://untappd.com/user/${checkin.userHandle || 'Albiwan'}`}
               target="_blank"
               rel="noopener noreferrer"
               className="text-xs text-stone-400 hover:text-stone-200 flex items-center gap-1 transition-colors"
@@ -142,31 +180,54 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
             </a>
           </div>
 
-          {/* Photo Slot */}
-          <div className="relative aspect-4/3 w-full bg-stone-950 overflow-hidden border-b border-stone-800">
-            <img
-              src={checkin.photoUrl}
-              alt={checkin.beerName}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover transition-transform hover:scale-105 duration-500"
-            />
-            {/* Scrim Overlay for metadata */}
-            <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/20 to-transparent" />
-            <div className="absolute bottom-3 left-3 right-3 flex items-end justify-between">
-              <div>
-                <span className="text-xs font-semibold text-amber-400 bg-stone-950/80 px-2 py-0.5 rounded border border-amber-500/30">
-                  {checkin.style}
-                </span>
-                <span className="ml-2 text-xs font-mono text-stone-300 bg-stone-950/80 px-2 py-0.5 rounded">
-                  ABV {checkin.abv}
-                </span>
-              </div>
-              <div className="flex items-center gap-1 bg-stone-950/90 text-amber-400 px-2.5 py-1 rounded-lg border border-amber-500/40 text-xs font-bold font-mono">
-                <Star className="w-3.5 h-3.5 fill-current" />
-                <span>{checkin.rating.toFixed(2)} / 5</span>
+          {/* Photo Slot or Text-Only Graphic */}
+          {checkin.photoUrl ? (
+            <div className="relative aspect-4/3 w-full bg-stone-950 overflow-hidden border-b border-stone-800">
+              <img
+                src={checkin.photoUrl}
+                alt={checkin.beerName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover transition-transform hover:scale-105 duration-500"
+              />
+              {/* Scrim Overlay for metadata */}
+              <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-stone-950/20 to-transparent" />
+              <div className="absolute bottom-3 left-3 right-3 flex items-end justify-between">
+                <div>
+                  <span className="text-xs font-semibold text-amber-400 bg-stone-950/80 px-2 py-0.5 rounded border border-amber-500/30">
+                    {checkin.style}
+                  </span>
+                  <span className="ml-2 text-xs font-mono text-stone-300 bg-stone-950/80 px-2 py-0.5 rounded">
+                    ABV {checkin.abv}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 bg-stone-950/90 text-amber-400 px-2.5 py-1 rounded-lg border border-amber-500/40 text-xs font-bold font-mono">
+                  <Star className="w-3.5 h-3.5 fill-current" />
+                  <span>{checkin.rating.toFixed(2)} / 5</span>
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="p-8 bg-gradient-to-b from-stone-900 via-stone-950 to-stone-950 border-b border-stone-800 flex flex-col justify-center items-center text-center space-y-2.5">
+              <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                <Beer className="w-6 h-6" />
+              </div>
+              <span className="text-xs font-bold text-stone-200">
+                Text-Only Check-in (No Photo Attached)
+              </span>
+              <p className="text-[11px] text-stone-400 max-w-xs">
+                No artificial image created as requested. This review is published as a clean text post on Bluesky.
+              </p>
+              <div className="flex items-center gap-2 pt-1">
+                <span className="text-xs font-mono text-amber-400 bg-stone-900 px-2 py-0.5 rounded border border-stone-800">
+                  {checkin.style} · ABV {checkin.abv}
+                </span>
+                <div className="flex items-center gap-1 bg-stone-900 text-amber-400 px-2 py-0.5 rounded border border-stone-800 text-xs font-bold font-mono">
+                  <Star className="w-3 h-3 fill-current" />
+                  <span>{checkin.rating.toFixed(2)} / 5</span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Beer & Review Details */}
           <div className="p-5 space-y-4 flex-1">
@@ -270,12 +331,12 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
             </div>
 
             <button
-              onClick={() => onRegenerateCopy(checkin, selectedTone)}
+              onClick={() => onRegenerateCopy(checkin, selectedTone, customNotes)}
               disabled={isGenerating}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-stone-800 transition-colors flex items-center gap-1.5 disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-stone-800 transition-colors flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
-              <span>Regenerate AI Copy</span>
+              <span>{isGenerating ? 'Generating...' : 'Regenerate Copy'}</span>
             </button>
           </div>
 
@@ -392,47 +453,59 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                     </div>
 
                     <span className="text-[11px] font-mono text-stone-400 bg-stone-950 px-2 py-0.5 rounded border border-stone-800">
-                      Photo + Caption
+                      {checkin.photoUrl ? 'Photo + Caption' : 'No Photo · Skipped'}
                     </span>
                   </div>
 
                   {/* Instagram Post Mockup Box */}
-                  <div className="my-4 bg-stone-950 border border-stone-800 rounded-lg p-4 space-y-3">
-                    <div className="flex items-center justify-between text-xs text-stone-400">
-                      <div className="flex items-center gap-2">
-                        <div className="w-5 h-5 rounded-full bg-amber-500 flex items-center justify-center text-[10px] font-bold text-stone-950">
-                          H
+                  {!checkin.photoUrl ? (
+                    <div className="my-4 bg-stone-950 border border-stone-800/80 rounded-lg p-5 text-center space-y-2">
+                      <span className="text-xs font-semibold text-amber-400 block">
+                        Instagram Post Skipped (No Photo)
+                      </span>
+                      <p className="text-xs text-stone-400 leading-relaxed max-w-sm mx-auto">
+                        This Untappd review has no photo attached. As requested, no artificial image was generated, and Instagram broadcasting was skipped. Bluesky text posting remains active!
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="my-4 bg-stone-950 border border-stone-800 rounded-lg p-4 space-y-3">
+                      <div className="flex items-center justify-between text-xs text-stone-400">
+                        <div className="flex items-center gap-2">
+                          <div className="w-5 h-5 rounded-full bg-amber-500 flex items-center justify-center text-[10px] font-bold text-stone-950">
+                            H
+                          </div>
+                          <span className="font-semibold text-stone-200">hoplogger101</span>
                         </div>
-                        <span className="font-semibold text-stone-200">hoplogger101</span>
+                        <span className="text-[11px] text-stone-400">{checkin.venue}</span>
                       </div>
-                      <span className="text-[11px] text-stone-400">{checkin.venue}</span>
-                    </div>
 
-                    <div className="font-sans text-xs sm:text-sm text-stone-200 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto pr-1">
-                      {checkin.instagramPost?.caption || (
-                        <span className="text-stone-500 italic">No Instagram caption generated yet.</span>
-                      )}
-                    </div>
+                      <div className="font-sans text-xs sm:text-sm text-stone-200 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto pr-1">
+                        {checkin.instagramPost?.caption || (
+                          <span className="text-stone-500 italic">No Instagram caption generated yet.</span>
+                        )}
+                      </div>
 
-                    <div className="flex items-center gap-4 pt-2 border-t border-stone-900 text-stone-400 text-xs">
-                      <span className="flex items-center gap-1 hover:text-rose-400 cursor-pointer">
-                        <Heart className="w-4 h-4" /> 148
-                      </span>
-                      <span className="flex items-center gap-1 hover:text-stone-200 cursor-pointer">
-                        <MessageCircle className="w-4 h-4" /> 24
-                      </span>
-                      <span className="flex items-center gap-1 hover:text-stone-200 cursor-pointer ml-auto">
-                        <Bookmark className="w-4 h-4" />
-                      </span>
+                      <div className="flex items-center gap-4 pt-2 border-t border-stone-900 text-stone-400 text-xs">
+                        <span className="flex items-center gap-1 hover:text-rose-400 cursor-pointer">
+                          <Heart className="w-4 h-4" /> 148
+                        </span>
+                        <span className="flex items-center gap-1 hover:text-stone-200 cursor-pointer">
+                          <MessageCircle className="w-4 h-4" /> 24
+                        </span>
+                        <span className="flex items-center gap-1 hover:text-stone-200 cursor-pointer ml-auto">
+                          <Bookmark className="w-4 h-4" />
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 {/* Instagram Actions */}
                 <div className="pt-3 border-t border-stone-800 flex items-center justify-between gap-2">
                   <button
                     onClick={() => copyToClipboard(checkin.instagramPost?.caption || '', 'instagram')}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium text-stone-300 hover:text-white hover:bg-stone-800 transition-colors flex items-center gap-1.5 border border-stone-800"
+                    disabled={!checkin.instagramPost?.caption}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium text-stone-300 hover:text-white hover:bg-stone-800 transition-colors flex items-center gap-1.5 border border-stone-800 disabled:opacity-40"
                   >
                     {copiedType === 'instagram' ? (
                       <>
@@ -455,11 +528,12 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                         checkin.id
                       )
                     }
-                    disabled={isPublishing || !checkin.instagramPost?.caption}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                    disabled={isPublishing || !checkin.photoUrl || !checkin.instagramPost?.caption}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+                    title={!checkin.photoUrl ? 'Skipped: No photo attached' : 'Post to Instagram'}
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Post to Instagram</span>
+                    <span>{checkin.photoUrl ? 'Post to Instagram' : 'Skipped (No Photo)'}</span>
                   </button>
                 </div>
               </div>

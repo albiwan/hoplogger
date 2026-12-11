@@ -1,0 +1,71 @@
+{
+  "postedIds": [
+    "ci-1049281",
+    "ci-1049280",
+    "ci-1049279",
+    "ci-1796989366664",
+    "ci-properjobenglish",
+    "ci-1796990722246"
+  ],
+  "history": [
+    {
+      "id": "ci-1796990722246",
+      "beerName": "Putty Double IPA",
+      "postedAt": "2026-12-11T12:05:39.933Z",
+      "platforms": [
+        "bluesky",
+        "instagram"
+      ],
+      "hasPhoto": true
+    },
+    {
+      "id": "ci-properjobenglish",
+      "beerName": "Proper Job English IPA (Cask)",
+      "postedAt": "2026-12-11T12:04:29.381Z",
+      "platforms": [
+        "bluesky"
+      ],
+      "hasPhoto": false
+    },
+    {
+      "id": "ci-1796989366664",
+      "beerName": "Fate of the Ancient Mariner",
+      "postedAt": "2026-12-11T11:42:48.318Z",
+      "platforms": [
+        "bluesky",
+        "instagram"
+      ],
+      "hasPhoto": true
+    },
+    {
+      "id": "ci-1049281",
+      "beerName": "Supercell Double NEIPA",
+      "postedAt": "2026-12-11T09:20:00Z",
+      "platforms": [
+        "bluesky",
+        "instagram"
+      ],
+      "hasPhoto": true
+    },
+    {
+      "id": "ci-1049280",
+      "beerName": "Dark Matter Imperial Espresso Stout",
+      "postedAt": "2026-12-10T18:45:00Z",
+      "platforms": [
+        "bluesky",
+        "instagram"
+      ],
+      "hasPhoto": true
+    },
+    {
+      "id": "ci-1049279",
+      "beerName": "High Wire Grapefruit",
+      "postedAt": "2026-12-09T17:20:00Z",
+      "platforms": [
+        "bluesky",
+        "instagram"
+      ],
+      "hasPhoto": true
+    }
+  ]
+}
