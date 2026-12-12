@@ -18,7 +18,7 @@ export const CheckinsHistory: React.FC<CheckinsHistoryProps> = ({
   checkFromDate = null,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [platformFilter, setPlatformFilter] = useState<'all' | 'period' | 'bluesky' | 'instagram'>('all');
+  const [platformFilter, setPlatformFilter] = useState<'all' | 'period' | 'bluesky' | 'instagram'>('period');
 
   const toDayKey = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

@@ -65,11 +65,11 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
 
   if (!checkin) {
     return (
-      <div className="bg-stone-900 border border-stone-800 rounded-xl p-12 text-center text-stone-400">
-        <Beer className="w-12 h-12 mx-auto mb-3 text-stone-600" />
-        <h3 className="text-lg font-semibold text-stone-200">No Untappd Check-in Selected</h3>
-        <p className="text-sm mt-1 max-w-md mx-auto">
-          Run the agent loop or select a check-in from the feed below to review and generate social media posts.
+      <div className="bg-stone-900 border border-stone-800 rounded-xl p-10 text-center text-stone-400">
+        <Beer className="w-10 h-10 mx-auto mb-3 text-stone-600" />
+        <h3 className="text-base font-semibold text-stone-200">No Check-in Selected for This Period</h3>
+        <p className="text-xs mt-1 max-w-md mx-auto">
+          Pick an earlier Check From date above to pull Untappd check-ins into this window, then click Inspect or Generate Draft.
         </p>
       </div>
     );

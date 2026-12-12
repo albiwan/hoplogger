@@ -28,11 +28,21 @@ export default function App() {
 
   const [pulledCheckins, setPulledCheckins] = useState<Checkin[]>([]);
   const [pulledWindow, setPulledWindow] = useState<{ start: string; end: string; isCustomRange: boolean } | null>(null);
+  const [scrapeMeta, setScrapeMeta] = useState<{
+    latestFoundDate: string | null;
+    earliestFoundDate: string | null;
+    publicFeedCapped: boolean;
+    inspectedCount: number;
+  } | null>(null);
+  const [scrapeError, setScrapeError] = useState<string | null>(null);
 
   const [isCredentialsModalOpen, setIsCredentialsModalOpen] = useState(false);
   const [isNewCheckinModalOpen, setIsNewCheckinModalOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+
+  const getLocalDateKey = (d = new Date()) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToast({ message, type });
@@ -60,9 +70,6 @@ export default function App() {
       if (checkinsRes.ok) {
         const cData = await checkinsRes.json();
         setCheckins(cData.checkins || []);
-        if (cData.checkins?.length > 0 && !selectedCheckin) {
-          setSelectedCheckin(cData.checkins[0]);
-        }
       }
 
       if (credsRes.ok) {
@@ -127,7 +134,8 @@ export default function App() {
         body: JSON.stringify({
           tone: activeTone,
           customToneNotes: activeNotes,
-          checkFromDate: activeCheckFromDate
+          checkFromDate: activeCheckFromDate,
+          scheduleDate: getLocalDateKey()
         }),
       });
       const data = await res.json();
@@ -198,19 +206,26 @@ export default function App() {
   // Stage 1 Standalone: Pull Untappd check-ins for selected period
   const handleRunStageScrape = async (overrideFromDate?: string | null, silent = false) => {
     setIsPullingStage(true);
+    setScrapeError(null);
     try {
       const activeFrom =
         overrideFromDate !== undefined ? overrideFromDate : (credentials?.polling?.checkFromDate ?? null);
       const res = await fetch('/api/agent/stage/scrape', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ checkFromDate: activeFrom }),
+        body: JSON.stringify({ checkFromDate: activeFrom, scheduleDate: getLocalDateKey() }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
         const list: Checkin[] = data.checkins || [];
         setPulledCheckins(list);
         setPulledWindow(data.window || null);
+        setScrapeMeta({
+          latestFoundDate: data.latestFoundDate ?? null,
+          earliestFoundDate: data.earliestFoundDate ?? null,
+          publicFeedCapped: Boolean(data.publicFeedCapped),
+          inspectedCount: data.inspectedCount ?? 0,
+        });
         if (list.length > 0) {
           setSelectedCheckin((prev) => {
             if (prev && list.some((item) => item.id === prev.id)) {
@@ -218,6 +233,8 @@ export default function App() {
             }
             return list.find((item) => !item.alreadyPosted) || list[0];
           });
+        } else {
+          setSelectedCheckin(null);
         }
         if (!silent) {
           showToast(
@@ -231,10 +248,19 @@ export default function App() {
           .then((r) => r.json())
           .then((l) => setLogs(l.logs || []))
           .catch(() => {});
-      } else if (!silent) {
-        showToast(`Stage 1 pull failed: ${data.error || 'Unknown error'}`, 'error');
+      } else {
+        const errMsg = data.error || 'Could not reach Untappd.';
+        setScrapeError(errMsg);
+        setPulledCheckins([]);
+        setSelectedCheckin(null);
+        if (!silent) {
+          showToast(`Stage 1 pull failed: ${errMsg}`, 'error');
+        }
       }
     } catch (err: any) {
+      setScrapeError(err.message);
+      setPulledCheckins([]);
+      setSelectedCheckin(null);
       if (!silent) {
         showToast(`Stage 1 pull failed: ${err.message}`, 'error');
       }
@@ -601,9 +627,12 @@ export default function App() {
             <PulledCheckinsList
               checkins={pulledCheckins}
               windowRange={pulledWindow}
+              scrapeMeta={scrapeMeta}
+              scrapeError={scrapeError}
               selectedCheckinId={selectedCheckin?.id || ''}
               isPulling={isPullingStage}
               onPullCheckins={() => handleRunStageScrape()}
+              onQuickSetFromDate={(dateStr) => handleChangeCheckFromDate(dateStr)}
               onSelectCheckin={(c) => {
                 setSelectedCheckin(c);
               }}

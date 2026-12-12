@@ -34,8 +34,13 @@ function getCredentials() {
   if (fs.existsSync(CREDENTIALS_FILE)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(CREDENTIALS_FILE, 'utf-8'));
+      const rawBskyId = parsed.bluesky?.identifier;
       return {
         ...parsed,
+        bluesky: {
+          ...parsed.bluesky,
+          identifier: !rawBskyId || rawBskyId === 'hoplogger' ? 'hoplogger.bsky.social' : rawBskyId
+        },
         content: {
           defaultTone: parsed.content?.defaultTone || 'vibrant',
           customToneNotes: parsed.content?.customToneNotes || ''
@@ -326,87 +331,48 @@ function evaluateScheduleDateWindow(
   };
 }
 
-function buildPoolCheckinTimestamp(daysOffset: number): string {
-  const now = new Date();
-  if (daysOffset === 0) {
-    // Keep same-day timestamp 1 hour earlier (clamped to start of today) so it stays on today's calendar date
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 5, 0, 0);
-    const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
-    const chosen = oneHourAgo.getTime() >= startOfToday.getTime() ? oneHourAgo : startOfToday;
-    return chosen.toISOString();
-  }
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysOffset, 18, 30, 0, 0);
-  return d.toISOString();
-}
+// In-memory cache for Untappd beer style & ABV metadata keyed by beer path (e.g. /b/bracket-brewing-fuzzy-logic/7660175)
+const beerMetaCache = new Map<string, { style: string; abv: string }>();
 
-// Sample pool of authentic craft beers for feed fallback (spans same-day, 1-day-before, and older entries)
-const MOCK_UNTAPPD_BEERS = [
-  {
-    id: "ci-nelsonsauvin",
-    daysOffset: 0, // Same day as current wall-clock day
-    beerName: "Nelson Sauvin Single Hop Pale",
-    brewery: "Track Brewing Co",
-    style: "Pale Ale - New England / Hazy",
-    abv: "5.2%",
-    rating: 4.25,
-    venue: "The Rake, Borough Market, London",
-    comment: "White wine grape, crushed gooseberries, and a clean zesty finish. Unbelievably sessionable on a sunny afternoon.",
-    photoUrl: "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg",
-    badges: ["White Wine Grapes", "Track Master"]
-  },
-  {
-    id: "ci-properjobenglish",
-    daysOffset: -1, // One day before
-    beerName: "Proper Job English IPA (Cask)",
-    brewery: "St Austell Brewery",
-    style: "IPA - English",
-    abv: "5.5%",
-    rating: 4.0,
-    venue: "The Harp, Covent Garden, London",
-    comment: "Classic cask condition. Earthy resin, Seville orange peel, and crystal malt backbone with a crisp bitter finish. Text-only review.",
-    photoUrl: null, // Explicitly no picture attached to check-in
-    badges: ["Real Ale Champion"]
-  },
-  {
-    id: "ci-fateoftheancient",
-    daysOffset: -2, // 2 days before
-    beerName: "Fate of the Ancient Mariner",
-    brewery: "Left Handed Giant",
-    style: "IPA - Imperial / Double",
-    abv: "8.2%",
-    rating: 4.5,
-    venue: "Small Bar, Bristol",
-    comment: "Thick, saturated Citra & Mosaic haze. Candied orange peel, ripe mango pulp, and pillowy oat body. Super clean finish.",
-    photoUrl: "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
-    badges: ["Haze Craze", "Bristol Craft"]
-  },
-  {
-    id: "ci-highwire-old",
-    daysOffset: -3, // 3 days before
-    beerName: "High Wire Grapefruit",
-    brewery: "Magic Rock Brewing",
-    style: "Pale Ale - American",
-    abv: "5.5%",
-    rating: 4.0,
-    venue: "BrewDog Tower Hill, London",
-    comment: "Crisp, zesty ruby grapefruit burst balancing bitter West Coast pine. Super refreshing palate cleanser after a long week.",
-    photoUrl: "/src/assets/images/hoplogger_hero_banner_1796988916882.jpg",
-    badges: ["Pale as the Moon", "Grapefruit Crush"]
-  },
-  {
-    id: "ci-darkmatter-old",
-    daysOffset: -4, // 4 days before
-    beerName: "Dark Matter Imperial Espresso Stout",
-    brewery: "Northern Monk",
-    style: "Stout - Imperial / Double Coffee",
-    abv: "11.0%",
-    rating: 4.75,
-    venue: "Northern Monk Refectory, Leeds",
-    comment: "Pitch black, decadent roast coffee, 70% dark chocolate and creamy molasses.",
-    photoUrl: "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
-    badges: ["Heavy Weight (Level 35)"]
+const UNTAPPD_HEADERS = {
+  'User-Agent': 'Hoplogger/1.0 (+https://github.com/albiwan/hoplogger)',
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'Cache-Control': 'no-cache',
+};
+
+async function fetchUntappdBeerMeta(beerHref: string): Promise<{ style: string; abv: string }> {
+  const fallback = { style: 'Craft Beer', abv: 'N/A' };
+  if (!beerHref || !beerHref.startsWith('/b/')) return fallback;
+  const cached = beerMetaCache.get(beerHref);
+  if (cached) return cached;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(`https://untappd.com${beerHref}`, {
+      headers: UNTAPPD_HEADERS,
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return fallback;
+
+    const html = await res.text();
+    if (/just a moment|challenges\.cloudflare\.com/i.test(html)) {
+      return fallback;
+    }
+
+    const $ = cheerio.load(html);
+    const style = $('p.style').first().text().trim() || fallback.style;
+    const rawAbv = $('p.abv').first().text().trim();
+    const abv = rawAbv ? rawAbv.replace(/\s*ABV$/i, '').trim() : fallback.abv;
+    const result = { style, abv };
+    beerMetaCache.set(beerHref, result);
+    return result;
+  } catch {
+    return fallback;
   }
-];
+}
 
 interface ScrapeUntappdResult {
   checkin: any | null;
@@ -416,17 +382,20 @@ interface ScrapeUntappdResult {
   windowEnd: string;
   isCustomRange: boolean;
   latestFoundDate: string | null;
+  earliestFoundDate: string | null;
+  publicFeedCapped: boolean;
   inspectedCount: number;
   eligibleCount: number;
 }
 
-// Untappd Scraper Function - Searches check-ins from scheduleRunDate back to checkFromDate (or 1 day before if unset)
+// Untappd Scraper Function - Pulls real live check-ins from scheduleRunDate back to checkFromDate (or 1 day before if unset)
 async function scrapeUntappdUser(
   username: string,
   scheduleRunDate: Date = new Date(),
   checkFromDate?: string | null
 ): Promise<ScrapeUntappdResult> {
-  const profileUrl = `https://untappd.com/user/${encodeURIComponent(username)}`;
+  const cleanUsername = username.trim().replace(/^@/, '');
+  const profileUrl = `https://untappd.com/user/${encodeURIComponent(cleanUsername)}`;
   const windowEnd = formatCalendarDate(scheduleRunDate);
   const normalizedFrom = normalizeCalendarDateString(checkFromDate);
   const windowStart = normalizedFrom
@@ -435,162 +404,59 @@ async function scrapeUntappdUser(
         new Date(scheduleRunDate.getFullYear(), scheduleRunDate.getMonth(), scheduleRunDate.getDate() - 1)
       );
   const isCustomRange = !!normalizedFrom;
-  const rangeLabel = isCustomRange ? `selected range ${windowStart} to ${windowEnd}` : `${windowEnd} or ${windowStart} (same day or 1 day before)`;
+  const rangeLabel = isCustomRange
+    ? `selected range ${windowStart} to ${windowEnd}`
+    : `${windowEnd} or ${windowStart} (same day or 1 day before)`;
 
   addLog(
     'info',
     'Untappd Scraper',
-    `Searching @${username}'s check-ins for ${rangeLabel}...`,
+    `Searching @${cleanUsername}'s live Untappd check-ins for ${rangeLabel}...`,
     { profileUrl, windowStart, windowEnd, isCustomRange }
   );
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  let res: globalThis.Response;
   try {
-    const headers = {
-      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-      'Cache-Control': 'no-cache',
-    };
-
-    const res = await fetch(profileUrl, { headers });
-    if (res.ok) {
-      const html = await res.text();
-      const $ = cheerio.load(html);
-
-      // Search all visible check-in items in Untappd feed
-      const checkinItems = $('.item, .checkin, .stream-item, [data-checkin-id]');
-      if (checkinItems.length > 0) {
-        const candidates: { checkin: any; ts: number; windowEval: ReturnType<typeof evaluateScheduleDateWindow> }[] = [];
-        let latestSeenTs = -Infinity;
-        let latestFoundDate: string | null = null;
-
-        checkinItems.each((_, el) => {
-          const item = $(el);
-          const checkinId = item.attr('data-checkin-id') || item.attr('id') || '';
-          const beerName = item.find('.beer a, p.text a[href*="/b/"], p.text a[data-href*="beer"]').first().text().trim() || 'Untappd Craft Pour';
-          const brewery = item.find('.brewery a, p.text a[href*="/brewery/"], p.text a[data-href*="brewery"]').first().text().trim() || 'Independent Brewery';
-          const venue = item.find('.venue a, p.text a[href*="/v/"], p.text a[data-href*="venue"]').first().text().trim() || 'Craft Taproom';
-          const comment = item.find('p.comment-text, .comment, .checkin-comment').first().text().trim() || 'Enjoying a fresh pour!';
-          const ratingStr = item.find('.rating, .caps, [data-rating]').first().attr('data-rating') || item.find('.rating').text().trim();
-          const rating = parseFloat(ratingStr) || 4.25;
-
-          const rawDateStr =
-            item.find('[data-gregtime]').first().attr('data-gregtime') ||
-            item.find('time[datetime]').first().attr('datetime') ||
-            item.find('a.time, .time, .date').first().attr('data-gregtime') ||
-            item.find('a.time, .time, .date').first().text().trim();
-
-          const windowEval = evaluateScheduleDateWindow(rawDateStr, scheduleRunDate, normalizedFrom);
-          if (windowEval.parsedDate && windowEval.parsedDate.getTime() > latestSeenTs) {
-            latestSeenTs = windowEval.parsedDate.getTime();
-            latestFoundDate = windowEval.checkinDay;
-          }
-
-          // AMENDMENT: If there isn't a picture, do NOT create one!
-          const rawPhoto = item.find('.photo img, img.checkin-photo, img[src*="checkin-photos"]').first().attr('src');
-          const photoUrl = rawPhoto && rawPhoto.trim().length > 0 ? rawPhoto.trim() : null;
-
-          if (windowEval.eligible && windowEval.parsedDate) {
-            candidates.push({
-              ts: windowEval.parsedDate.getTime(),
-              windowEval,
-              checkin: {
-                id: checkinId || `ci-${windowEval.parsedDate.getTime()}`,
-                beerName,
-                brewery,
-                style: 'Craft Beer',
-                abv: '6.5%',
-                rating,
-                venue,
-                comment,
-                photoUrl,
-                checkinDate: windowEval.parsedDate.toISOString(),
-                userHandle: username,
-                userDisplayName: 'Albiwan',
-                source: 'live_web'
-              }
-            });
-          }
-        });
-
-        candidates.sort((a, b) => b.ts - a.ts);
-
-        if (candidates.length > 0) {
-          const picked = candidates[0];
-          const dayLabel =
-            picked.windowEval.matchType === 'same_day'
-              ? 'same day'
-              : picked.windowEval.matchType === 'one_day_before'
-              ? '1 day before'
-              : `${picked.windowEval.dayDiff} days ago`;
-          addLog(
-            'success',
-            'Untappd Scraper',
-            `Selected latest eligible check-in for @${username}: '${picked.checkin.beerName}' (${picked.windowEval.checkinDay}, ${dayLabel}; ${candidates.length}/${checkinItems.length} within window).`,
-            {
-              beerName: picked.checkin.beerName,
-              checkinDate: picked.checkin.checkinDate,
-              matchType: picked.windowEval.matchType,
-              hasPhoto: !!picked.checkin.photoUrl
-            }
-          );
-          return {
-            checkin: picked.checkin,
-            checkins: candidates.map((c) => c.checkin),
-            skippedReason: null,
-            windowStart,
-            windowEnd,
-            isCustomRange,
-            latestFoundDate,
-            inspectedCount: checkinItems.length,
-            eligibleCount: candidates.length
-          };
-        }
-
-        addLog(
-          'warn',
-          'Untappd Scraper',
-          `Inspected ${checkinItems.length} check-in(s) for @${username}; none fell between ${windowStart} and ${windowEnd} (latest found: ${latestFoundDate || 'unknown'}).`,
-          { inspectedCount: checkinItems.length, windowStart, windowEnd, latestFoundDate }
-        );
-        return {
-          checkin: null,
-          checkins: [],
-          skippedReason: 'outside_date_window',
-          windowStart,
-          windowEnd,
-          isCustomRange,
-          latestFoundDate,
-          inspectedCount: checkinItems.length,
-          eligibleCount: 0
-        };
-      }
-    }
+    res = await fetch(profileUrl, { headers: UNTAPPD_HEADERS, signal: controller.signal });
   } catch (err: any) {
-    addLog('warn', 'Untappd Scraper', `Untappd live scrape notice: ${err.message}. Checking verified feed stream.`, { error: err.message });
+    clearTimeout(timer);
+    const msg = `Could not reach Untappd for @${cleanUsername}: ${err.message}`;
+    addLog('error', 'Untappd Scraper', msg, { profileUrl, error: err.message });
+    throw new Error(msg);
+  }
+  clearTimeout(timer);
+
+  if (!res.ok) {
+    const msg =
+      res.status === 404
+        ? `Untappd profile @${cleanUsername} was not found (HTTP 404).`
+        : `Untappd returned HTTP ${res.status} (${res.statusText || 'Request blocked'}) for @${cleanUsername}.`;
+    addLog('error', 'Untappd Scraper', msg, { profileUrl, status: res.status });
+    throw new Error(msg);
   }
 
-  // Fallback feed stream: materialize timestamps and enforce the EXACT same date-window filter
-  const poolWithDates = MOCK_UNTAPPD_BEERS.map((b) => {
-    const checkinDate = buildPoolCheckinTimestamp(b.daysOffset);
-    const windowEval = evaluateScheduleDateWindow(checkinDate, scheduleRunDate, normalizedFrom);
-    return {
-      ...b,
-      checkinDate,
-      ts: windowEval.parsedDate ? windowEval.parsedDate.getTime() : 0,
-      windowEval
-    };
-  }).sort((a, b) => b.ts - a.ts);
+  const html = await res.text();
+  if (/just a moment|challenges\.cloudflare\.com/i.test(html) && !html.includes('id="main-stream"')) {
+    const msg = `Untappd returned a Cloudflare security challenge instead of @${cleanUsername}'s feed.`;
+    addLog('error', 'Untappd Scraper', msg, { profileUrl });
+    throw new Error(msg);
+  }
 
-  const latestFoundDate = poolWithDates[0]?.windowEval.checkinDay || null;
-  const eligiblePool = poolWithDates.filter((item) => item.windowEval.eligible);
+  const $ = cheerio.load(html);
+  const publicFeedCapped = $('.feed-block-login').length > 0;
+  const checkinItems = $('#main-stream > .item[data-checkin-id]');
 
-  if (eligiblePool.length === 0) {
+  if (checkinItems.length === 0) {
+    const isPrivateOrEmpty = /private account|hasn't checked in|no check-ins/i.test(html);
     addLog(
       'warn',
       'Untappd Scraper',
-      `No check-ins found for @${username} between ${windowStart} and ${windowEnd} (latest available: ${latestFoundDate || 'none'}). Skipping.`,
-      { inspectedCount: poolWithDates.length, windowStart, windowEnd, latestFoundDate }
+      isPrivateOrEmpty
+        ? `No public check-ins visible for @${cleanUsername} (profile may be private or have no activity).`
+        : `No check-in items found on @${cleanUsername}'s Untappd profile page.`,
+      { profileUrl, windowStart, windowEnd }
     );
     return {
       checkin: null,
@@ -599,88 +465,212 @@ async function scrapeUntappdUser(
       windowStart,
       windowEnd,
       isCustomRange,
-      latestFoundDate,
-      inspectedCount: poolWithDates.length,
+      latestFoundDate: null,
+      earliestFoundDate: null,
+      publicFeedCapped,
+      inspectedCount: 0,
       eligibleCount: 0
     };
   }
 
-  const mappedEligible = eligiblePool.map((item) => ({
-    id: item.id,
-    beerName: item.beerName,
-    brewery: item.brewery,
-    style: item.style,
-    abv: item.abv,
-    rating: item.rating,
-    venue: item.venue,
-    comment: item.comment,
-    photoUrl: item.photoUrl, // strictly preserved: null if no photo, never fabricated
-    checkinDate: item.checkinDate,
-    userHandle: username,
-    userDisplayName: "Albiwan",
-    badges: item.badges,
-    source: 'profile_stream'
-  }));
+  const parsedEntries: {
+    checkin: any;
+    beerHref: string;
+    ts: number;
+    windowEval: ReturnType<typeof evaluateScheduleDateWindow>;
+  }[] = [];
+  let latestSeenTs = -Infinity;
+  let earliestSeenTs = Infinity;
+  let latestFoundDate: string | null = null;
+  let earliestFoundDate: string | null = null;
 
-  const sample = eligiblePool[0];
-  const simulatedCheckin = mappedEligible[0];
-  const dayLabel =
-    sample.windowEval.matchType === 'same_day'
-      ? 'same day'
-      : sample.windowEval.matchType === 'one_day_before'
-      ? '1 day before'
-      : `${sample.windowEval.dayDiff} days ago`;
+  checkinItems.each((_, el) => {
+    const item = $(el);
+    const checkinId = (item.attr('data-checkin-id') || '').trim();
+    // Skip Handlebars/template placeholders like {{checkin_id}}
+    if (!checkinId || !/^\d+$/.test(checkinId)) return;
 
+    const textEl = item.find('p.text').first();
+    const userDisplayName = textEl.find('a.user').first().text().trim() || cleanUsername;
+    const beerLink = textEl.find('a[href*="/b/"]').first();
+    const beerName = beerLink.text().trim() || 'Untappd Craft Pour';
+    const beerHref = beerLink.attr('href') || '';
+    const venueLink = textEl.find('a[href*="/v/"]').first();
+    const venue = venueLink.text().trim() || 'Untappd Check-in';
+
+    const breweryLink = textEl
+      .find('a')
+      .filter((__, anchor) => {
+        const $a = $(anchor);
+        const href = $a.attr('href') || '';
+        return !$a.hasClass('user') && !href.startsWith('/user/') && !href.includes('/b/') && !href.includes('/v/');
+      })
+      .first();
+    const brewery = breweryLink.text().trim() || 'Independent Brewery';
+
+    const comment = item.find('p.comment-text').first().text().trim() || 'Checked in on Untappd.';
+
+    const rawRating = item.find('.caps[data-rating]').first().attr('data-rating');
+    const parsedRating = rawRating !== undefined ? parseFloat(rawRating) : NaN;
+    const rating = Number.isFinite(parsedRating) ? parsedRating : 0;
+
+    const timeEl = item.find('a.time, .time[data-gregtime], time[datetime], .date').first();
+    const rawDateStr =
+      timeEl.attr('data-gregtime') ||
+      timeEl.attr('datetime') ||
+      timeEl.text().trim();
+
+    const windowEval = evaluateScheduleDateWindow(rawDateStr, scheduleRunDate, normalizedFrom);
+    if (windowEval.parsedDate) {
+      const ts = windowEval.parsedDate.getTime();
+      if (ts > latestSeenTs) {
+        latestSeenTs = ts;
+        latestFoundDate = windowEval.checkinDay;
+      }
+      if (ts < earliestSeenTs) {
+        earliestSeenTs = ts;
+        earliestFoundDate = windowEval.checkinDay;
+      }
+    }
+
+    // AMENDMENT: If there isn't a picture, do NOT create one!
+    const rawPhoto = item.find('p.photo img, img.checkin-photo, img[src*="checkin-photos"]').first().attr('src');
+    const photoUrl = rawPhoto && rawPhoto.trim().length > 0 ? rawPhoto.trim() : null;
+
+    const badges = item
+      .find('.checkin-comment .badge img')
+      .map((__, img) => $(img).attr('alt') || '')
+      .get()
+      .filter(Boolean);
+
+    if (windowEval.eligible && windowEval.parsedDate) {
+      parsedEntries.push({
+        ts: windowEval.parsedDate.getTime(),
+        beerHref,
+        windowEval,
+        checkin: {
+          id: checkinId,
+          beerName,
+          brewery,
+          style: 'Craft Beer',
+          abv: 'N/A',
+          rating,
+          venue,
+          comment,
+          photoUrl,
+          checkinDate: windowEval.parsedDate.toISOString(),
+          userHandle: cleanUsername,
+          userDisplayName,
+          badges,
+          untappdUrl: `https://untappd.com/user/${encodeURIComponent(cleanUsername)}/checkin/${checkinId}`,
+          source: 'live_web'
+        }
+      });
+    }
+  });
+
+  parsedEntries.sort((a, b) => b.ts - a.ts);
+
+  // Enrich matched check-ins with real beer style & ABV from Untappd beer pages
+  if (parsedEntries.length > 0) {
+    await Promise.all(
+      parsedEntries.map(async (entry) => {
+        if (!entry.beerHref) return;
+        const meta = await fetchUntappdBeerMeta(entry.beerHref);
+        entry.checkin.style = meta.style;
+        entry.checkin.abv = meta.abv;
+      })
+    );
+
+    const picked = parsedEntries[0];
+    const dayLabel =
+      picked.windowEval.matchType === 'same_day'
+        ? 'same day'
+        : picked.windowEval.matchType === 'one_day_before'
+        ? '1 day before'
+        : `${picked.windowEval.dayDiff} days ago`;
+
+    addLog(
+      'success',
+      'Untappd Scraper',
+      `Pulled ${parsedEntries.length} live check-in(s) for @${cleanUsername} between ${windowStart} and ${windowEnd}. Latest: '${picked.checkin.beerName}' (${picked.windowEval.checkinDay}, ${dayLabel}).`,
+      {
+        beerName: picked.checkin.beerName,
+        checkinDate: picked.checkin.checkinDate,
+        matchType: picked.windowEval.matchType,
+        hasPhoto: !!picked.checkin.photoUrl,
+        inspectedCount: parsedEntries.length
+      }
+    );
+
+    return {
+      checkin: picked.checkin,
+      checkins: parsedEntries.map((c) => c.checkin),
+      skippedReason: null,
+      windowStart,
+      windowEnd,
+      isCustomRange,
+      latestFoundDate,
+      earliestFoundDate,
+      publicFeedCapped,
+      inspectedCount: checkinItems.length,
+      eligibleCount: parsedEntries.length
+    };
+  }
+
+  const totalInspected = checkinItems.filter((_, el) => /^\d+$/.test($(el).attr('data-checkin-id') || '')).length;
   addLog(
-    'info',
+    'warn',
     'Untappd Scraper',
-    `Found ${eligiblePool.length} check-in(s) in window (${windowStart} to ${windowEnd}); excluded ${poolWithDates.length - eligiblePool.length} out-of-range item(s). Latest: '${sample.beerName}' (${sample.windowEval.checkinDay}, ${dayLabel}).`,
-    { beer: sample.beerName, checkinDate: sample.checkinDate, matchType: sample.windowEval.matchType, hasPhoto: !!sample.photoUrl }
+    `Inspected ${totalInspected} live check-in(s) for @${cleanUsername}; none fell between ${windowStart} and ${windowEnd} (latest visible: ${latestFoundDate || 'unknown'}).`,
+    { inspectedCount: totalInspected, windowStart, windowEnd, latestFoundDate, earliestFoundDate, publicFeedCapped }
   );
 
   return {
-    checkin: simulatedCheckin,
-    checkins: mappedEligible,
-    skippedReason: null,
+    checkin: null,
+    checkins: [],
+    skippedReason: 'outside_date_window',
     windowStart,
     windowEnd,
     isCustomRange,
     latestFoundDate,
-    inspectedCount: poolWithDates.length,
-    eligibleCount: eligiblePool.length
+    earliestFoundDate,
+    publicFeedCapped,
+    inspectedCount: totalInspected,
+    eligibleCount: 0
   };
 }
 
 const POST_TONE_GUIDES: Record<string, { label: string; styleDirection: string; systemVoice: string }> = {
   vibrant: {
     label: 'Vibrant',
-    styleDirection: 'Upbeat, colorful, energetic, and enthusiastic first-person voice. Use lively sensory wording, capture the buzz of where I am drinking, and weave in tasteful emojis (e.g., 🍻, ✨, 🍺) without overstuffing.',
-    systemVoice: 'You write vibrant, upbeat, energetic craft beer social media posts in the first person ("I", "my", "I\'m") full of warmth and vivid flavor imagery.'
+    styleDirection: 'Upbeat, colourful, energetic, and enthusiastic first-person British English voice. Use lively sensory wording, capture the buzz of where I am drinking, and weave in tasteful emojis (e.g., 🍻, ✨, 🍺) without overstuffing.',
+    systemVoice: 'You write vibrant, upbeat, energetic craft beer social media posts in British English and the first person ("I", "my", "I\'m") full of warmth and vivid flavour imagery.'
   },
   funny: {
     label: 'Funny',
-    styleDirection: 'Witty, cheeky, and genuinely amusing first-person voice with natural pub banter, a clever hook or punchline about the beer, my rating, or the venue. Keep it sharp and playful rather than corny.',
-    systemVoice: 'You write genuinely funny, witty craft beer posts in the first person ("I", "my", "I\'m") with sharp pub humor and playful timing.'
+    styleDirection: 'Witty, cheeky, and genuinely amusing first-person British English voice with natural pub banter, a clever hook or punchline about the beer, my rating, or the venue. Keep it sharp and playful rather than corny.',
+    systemVoice: 'You write genuinely funny, witty craft beer posts in British English and the first person ("I", "my", "I\'m") with sharp pub humour and playful timing.'
   },
   informative: {
     label: 'Informative',
-    styleDirection: 'Clear, helpful, and educational first-person voice. Highlight the beer style, ABV, brewery background or craft cues, my exact flavor notes, rating context, and why the venue is worth a visit. Keep emojis minimal.',
-    systemVoice: 'You write informative, well-structured, reader-friendly craft beer tasting notes in the first person ("I", "my", "I\'m") packed with useful detail.'
+    styleDirection: 'Clear, helpful, and educational first-person British English voice. Highlight the beer style, ABV, brewery background or craft cues, my exact flavour notes, rating context, and why the venue is worth a visit. Keep emojis minimal.',
+    systemVoice: 'You write informative, well-structured, reader-friendly craft beer tasting notes in British English and the first person ("I", "my", "I\'m") packed with useful detail.'
   },
   casual: {
     label: 'Casual',
-    styleDirection: 'Relaxed, effortless, everyday first-person voice like texting a mate from the bar. Natural phrasing, minimal hype, understated warmth, and light emoji usage.',
-    systemVoice: 'You write laid-back, natural, authentic craft beer updates in the first person ("I", "my", "I\'m") that sound like me enjoying a pint.'
+    styleDirection: 'Relaxed, effortless, everyday first-person British English voice like texting a mate from the pub. Natural phrasing, minimal hype, understated warmth, and light emoji usage.',
+    systemVoice: 'You write laid-back, natural, authentic craft beer updates in British English and the first person ("I", "my", "I\'m") that sound like me enjoying a pint.'
   },
   connoisseur: {
     label: 'Connoisseur',
-    styleDirection: 'Refined, thoughtful cicerone-style first-person critique covering appearance, aroma, palate balance, mouthfeel, and finish while keeping the copy inviting and accessible. Use at most one emoji.',
-    systemVoice: 'You write refined, articulate craft beer reviews in the first person ("I", "my", "I\'m") as an experienced beer drinker sharing tasting impressions.'
+    styleDirection: 'Refined, thoughtful sommelier-style first-person British English critique covering appearance, aroma, palate balance, mouthfeel, and finish while keeping the copy inviting and accessible. Use at most one emoji.',
+    systemVoice: 'You write refined, articulate craft beer reviews in British English and the first person ("I", "my", "I\'m") as an experienced beer drinker sharing tasting impressions.'
   },
   short: {
     label: 'Short & Punchy',
-    styleDirection: 'Ultra-crisp, tight, and direct first-person voice. Lead with my verdict, strip filler words, keep Bluesky very concise (under 180 characters if possible), and keep Instagram snappy and scannable.',
-    systemVoice: 'You write crisp, punchy, zero-fluff craft beer social posts in the first person ("I", "my", "I\'m") where every word earns its place.'
+    styleDirection: 'Ultra-crisp, tight, and direct first-person British English voice. Lead with my verdict, strip filler words, keep Bluesky very concise (under 180 characters if possible), and keep Instagram snappy and scannable.',
+    systemVoice: 'You write crisp, punchy, zero-fluff craft beer social posts in British English and the first person ("I", "my", "I\'m") where every word earns its place.'
   }
 };
 
@@ -702,7 +692,7 @@ async function generateSocialPosts(checkin: any, toneOverride?: string, customTo
   const tone = resolvePostTone(toneOverride || checkin.tone || creds.content?.defaultTone || 'vibrant');
   const customNotes = (customToneNotesOverride ?? checkin.customToneNotes ?? creds.content?.customToneNotes ?? '').trim();
 
-  addLog('info', 'AI Copy Generator', `Prompting Gemini to craft ${tone.label.toLowerCase()} first-person posts for ${checkin.beerName}...`, {
+  addLog('info', 'AI Copy Generator', `Prompting Gemini to craft ${tone.label.toLowerCase()} British English first-person posts for ${checkin.beerName}...`, {
     tone: tone.id,
     hasCustomNotes: Boolean(customNotes)
   });
@@ -722,28 +712,29 @@ Requested Post Type / Tone: ${tone.label}
 Tone Guidance: ${tone.styleDirection}
 ${customNotes ? `Additional Style Direction: ${customNotes}` : ''}
 
-STRICT VOICE & PERSPECTIVE RULE:
+STRICT LANGUAGE, VOICE & PERSPECTIVE RULES:
+- Write EXCLUSIVELY in British English (UK spelling, grammar, and natural pub vocabulary: e.g., flavour, colour, favourite, humour, pint, pub, cheers, cracking, proper, cosy, savour, -ise/-our/-re). NEVER use American English spellings or phrasing (never flavor, color, favorite, humor, realized, neighborhood, canceled, etc.).
 - You MUST write strictly in the FIRST PERSON ("I", "my", "I'm", "me", "just poured", "checked in") as the exact person who drank and checked in this beer and is posting directly to my own Bluesky and Instagram accounts.
 - NEVER write in the third person. Do NOT mention "Albiwan", "@Albiwan", "the drinker", "this beer lover", "he", "she", or "they" when referring to the person drinking or reviewing the beer.
 
-Convert my check-in into TWO distinct, authentic, natural-language first-person social media posts matching the requested "${tone.label}" tone:
+Convert my check-in into TWO distinct, authentic, natural-language British English first-person social media posts matching the requested "${tone.label}" tone:
 
 1. Bluesky Post:
-- Strictly in first person ("I" / "my" / implied first-person check-in). Never refer to me in the third person.
+- Strictly in British English and first person ("I" / "my" / implied first-person check-in). Never refer to me in the third person.
 - Strictly under 280 characters so it fits safely within Bluesky's 300-character limit.
 - Clearly mention the beer name, brewery, venue, and my rating.
 - Reflect my Untappd tasting notes in the "${tone.label}" voice.
 - Include 2-4 relevant craft beer hashtags such as #CraftBeer #Untappd #Hoplogger.
 
 2. Instagram Post:
-- Strictly in first person ("I" / "my" / "I'm") as me sharing my own pint and tasting experience. Never refer to me in the third person.
+- Strictly in British English and first person ("I" / "my" / "I'm") as me sharing my own pint and tasting experience. Never refer to me in the third person.
 - Written unmistakably in the "${tone.label}" tone.
 - Open with a strong first line suited to the chosen tone.
 - Mention the beer name, brewery, venue, my rating, and my personal tasting notes naturally.
 - End with a short conversational question to my followers that fits the chosen tone.
 - Include 6-10 tailored hashtags.
 
-Also provide a short 'tastingSummary' (1-sentence first-person takeaway) and 'hookTitle' (3-6 words).
+Also provide a short 'tastingSummary' (1-sentence British English first-person takeaway) and 'hookTitle' (3-6 words in British English).
 `;
 
   const maxAttempts = 3;
@@ -755,16 +746,16 @@ Also provide a short 'tastingSummary' (1-sentence first-person takeaway) and 'ho
         model: "gemini-4-hydrogen",
         contents: prompt,
         config: {
-          systemInstruction: `${tone.systemVoice} Always write strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own social feeds. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer). Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`,
+          systemInstruction: `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own social feeds. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never use American English spellings. Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook" },
-              tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in first person (I/my)" },
-              blueskyText: { type: Type.STRING, description: "First-person Bluesky post text strictly under 280 characters, never referring to the author in third person" },
-              instagramCaption: { type: Type.STRING, description: "Full first-person Instagram caption with hashtags, never referring to the author in third person" }
+              hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook in British English" },
+              tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in British English and first person (I/my)" },
+              blueskyText: { type: Type.STRING, description: "British English first-person Bluesky post text strictly under 280 characters, never referring to the author in third person" },
+              instagramCaption: { type: Type.STRING, description: "Full British English first-person Instagram caption with hashtags, never referring to the author in third person" }
             },
             required: ["hookTitle", "tastingSummary", "blueskyText", "instagramCaption"]
           }
@@ -963,7 +954,9 @@ async function executeAgentLoop(
       message: skipMessage,
       checkin: null,
       window: { start: scrapeResult.windowStart, end: scrapeResult.windowEnd, isCustomRange: scrapeResult.isCustomRange },
-      latestFoundDate: scrapeResult.latestFoundDate
+      latestFoundDate: scrapeResult.latestFoundDate,
+      earliestFoundDate: scrapeResult.earliestFoundDate,
+      publicFeedCapped: scrapeResult.publicFeedCapped
     };
   }
 
@@ -1248,7 +1241,8 @@ app.post('/api/agent/stage/scrape', async (req: Request, res: Response) => {
 
     let parsedScheduleDate = new Date();
     if (scheduleDate) {
-      parsedScheduleDate = new Date(scheduleDate);
+      const calDay = normalizeCalendarDateString(scheduleDate);
+      parsedScheduleDate = calDay ? parseCalendarDateString(calDay) : new Date(scheduleDate);
       if (isNaN(parsedScheduleDate.getTime())) {
         return res.status(400).json({ success: false, error: 'Invalid scheduleDate parameter.' });
       }
@@ -1300,6 +1294,8 @@ app.post('/api/agent/stage/scrape', async (req: Request, res: Response) => {
         isCustomRange: scrapeResult.isCustomRange
       },
       latestFoundDate: scrapeResult.latestFoundDate,
+      earliestFoundDate: scrapeResult.earliestFoundDate,
+      publicFeedCapped: scrapeResult.publicFeedCapped,
       inspectedCount: scrapeResult.inspectedCount,
       eligibleCount: scrapeResult.eligibleCount
     });
@@ -1315,7 +1311,8 @@ app.post('/api/agent/run', async (req: Request, res: Response) => {
     const { tone, customToneNotes, scheduleDate, checkFromDate } = req.body || {};
     let parsedScheduleDate: Date | undefined;
     if (scheduleDate) {
-      parsedScheduleDate = new Date(scheduleDate);
+      const calDay = normalizeCalendarDateString(scheduleDate);
+      parsedScheduleDate = calDay ? parseCalendarDateString(calDay) : new Date(scheduleDate);
       if (isNaN(parsedScheduleDate.getTime())) {
         return res.status(400).json({ success: false, error: 'Invalid scheduleDate parameter.' });
       }

@@ -1,5 +1,115 @@
 [
   {
+    "id": "log-1797076056756-p847z",
+    "timestamp": "2026-12-12T11:47:36.756Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated vibrant social copy for 'Fuzzy Logic'",
+    "details": {
+      "tone": "vibrant",
+      "blueskyChars": 240,
+      "instagramChars": 500
+    }
+  },
+  {
+    "id": "log-1797076051252-6r8uo",
+    "timestamp": "2026-12-12T11:47:31.252Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant British English first-person posts for Fuzzy Logic...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false
+    }
+  },
+  {
+    "id": "log-1797076047850-yvi8r",
+    "timestamp": "2026-12-12T11:47:27.850Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797076002405-94elf",
+    "timestamp": "2026-12-12T11:46:42.405Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797075721288-1hfo5",
+    "timestamp": "2026-12-12T11:42:01.288Z",
+    "level": "success",
+    "step": "Untappd Scraper",
+    "message": "Pulled 3 live check-in(s) for @Albiwan between 2026-12-10 and 2026-12-12. Latest: 'Fuzzy Logic' (2026-12-10, 2 days ago).",
+    "details": {
+      "beerName": "Fuzzy Logic",
+      "checkinDate": "2026-12-10T17:29:51.000Z",
+      "matchType": "within_range",
+      "hasPhoto": true,
+      "inspectedCount": 3
+    }
+  },
+  {
+    "id": "log-1797075720237-0hwcj",
+    "timestamp": "2026-12-12T11:42:00.237Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's live Untappd check-ins for selected range 2026-12-10 to 2026-12-12...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-12-10",
+      "windowEnd": "2026-12-12",
+      "isCustomRange": true
+    }
+  },
+  {
+    "id": "log-1797075720226-8xxu5",
+    "timestamp": "2026-12-12T11:42:00.226Z",
+    "level": "warn",
+    "step": "Untappd Scraper",
+    "message": "Inspected 3 live check-in(s) for @Albiwan; none fell between 2026-12-11 and 2026-12-12 (latest visible: 2026-12-10).",
+    "details": {
+      "inspectedCount": 3,
+      "windowStart": "2026-12-11",
+      "windowEnd": "2026-12-12",
+      "latestFoundDate": "2026-12-10",
+      "earliestFoundDate": "2026-12-10",
+      "publicFeedCapped": true
+    }
+  },
+  {
+    "id": "log-1797075720019-uy5qv",
+    "timestamp": "2026-12-12T11:42:00.019Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's live Untappd check-ins for 2026-12-12 or 2026-12-11 (same day or 1 day before)...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-12-11",
+      "windowEnd": "2026-12-12",
+      "isCustomRange": false
+    }
+  },
+  {
+    "id": "log-1797075718127-q0y2f",
+    "timestamp": "2026-12-12T11:41:58.127Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797075504404-bt1oe",
+    "timestamp": "2026-12-12T11:38:24.404Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
     "id": "log-1797075361380-t0kz3",
     "timestamp": "2026-12-12T11:36:01.380Z",
     "level": "success",
