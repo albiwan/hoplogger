@@ -21,7 +21,8 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
   const [brewery, setBrewery] = useState('Verdant Brewing Co');
   const [style, setStyle] = useState('IPA - Imperial / Double New England');
   const [abv, setAbv] = useState('8.0%');
-  const [venue, setVenue] = useState('The Craft Beer Co. Clerkenwell, London');
+  const [venue, setVenue] = useState('The Craft Beer Co. Clerkenwell');
+  const [venueLocation, setVenueLocation] = useState('London, United Kingdom');
   const [rating, setRating] = useState('4.75');
   const [comment, setComment] = useState('The annual release that never misses! Intense mango pulp, crushed pineapple, candied citrus, and a lush velvety oat body.');
   const [photoUrl, setPhotoUrl] = useState<string | null>('/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg');
@@ -51,6 +52,7 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
       style,
       abv,
       venue,
+      venueLocation,
       rating: parseFloat(rating),
       comment,
       photoUrl,
@@ -155,7 +157,7 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
               </div>
             </div>
 
-            <div className="sm:col-span-2">
+            <div>
               <label className="text-xs font-medium text-stone-300 block mb-1">
                 Venue
               </label>
@@ -165,6 +167,19 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
                 onChange={(e) => setVenue(e.target.value)}
                 required
                 className="w-full bg-stone-950 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-stone-300 block mb-1">
+                Venue Location (City & Country)
+              </label>
+              <input
+                type="text"
+                value={venueLocation}
+                onChange={(e) => setVenueLocation(e.target.value)}
+                placeholder="e.g. Bruges, Belgium"
+                className="w-full bg-stone-950 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
               />
             </div>
 

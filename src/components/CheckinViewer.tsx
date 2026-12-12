@@ -261,6 +261,11 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
               <div>
                 <span className="font-semibold text-stone-200">Venue: </span>
                 <span>{checkin.venue}</span>
+                {checkin.venueLocation && (
+                  <span className="block text-[11px] text-stone-400 mt-0.5">
+                    {checkin.venueLocation}
+                  </span>
+                )}
               </div>
             </div>
 

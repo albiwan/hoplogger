@@ -1,5 +1,114 @@
 [
   {
+    "id": "log-1797076931252-yl6le",
+    "timestamp": "2026-12-12T12:02:11.253Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated vibrant social copy for 'St. Bernardus Christmas Ale (2026)'",
+    "details": {
+      "tone": "vibrant",
+      "blueskyChars": 257,
+      "instagramChars": 565,
+      "venueLocation": "Watou België, West-Vlaanderen",
+      "requiredTags": [
+        "#BrouwerijStBernardus",
+        "#BarBernard"
+      ]
+    }
+  },
+  {
+    "id": "log-1797076926624-l6t95",
+    "timestamp": "2026-12-12T12:02:06.624Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant British English first-person posts for St. Bernardus Christmas Ale (2026)...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false,
+      "venueLocation": "Watou België, West-Vlaanderen",
+      "requiredTags": [
+        "#BrouwerijStBernardus",
+        "#BarBernard"
+      ]
+    }
+  },
+  {
+    "id": "log-1797076926615-2nxve",
+    "timestamp": "2026-12-12T12:02:06.615Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated funny social copy for 'Fuzzy Logic'",
+    "details": {
+      "tone": "funny",
+      "blueskyChars": 249,
+      "instagramChars": 521,
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "requiredTags": [
+        "#BracketBrewing",
+        "#Stacks"
+      ]
+    }
+  },
+  {
+    "id": "log-1797076919867-2jlhl",
+    "timestamp": "2026-12-12T12:01:59.867Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft funny British English first-person posts for Fuzzy Logic...",
+    "details": {
+      "tone": "funny",
+      "hasCustomNotes": false,
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "requiredTags": [
+        "#BracketBrewing",
+        "#Stacks"
+      ]
+    }
+  },
+  {
+    "id": "log-1797076919840-uu3sm",
+    "timestamp": "2026-12-12T12:01:59.840Z",
+    "level": "success",
+    "step": "Untappd Scraper",
+    "message": "Pulled 3 live check-in(s) for @Albiwan between 2026-11-16 and 2026-12-12. Latest: 'Fuzzy Logic' (2026-12-10, 2 days ago).",
+    "details": {
+      "beerName": "Fuzzy Logic",
+      "checkinDate": "2026-12-10T17:29:51.000Z",
+      "matchType": "within_range",
+      "hasPhoto": true,
+      "inspectedCount": 3
+    }
+  },
+  {
+    "id": "log-1797076919034-pmph7",
+    "timestamp": "2026-12-12T12:01:59.034Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's live Untappd check-ins for selected range 2026-11-16 to 2026-12-12...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-11-16",
+      "windowEnd": "2026-12-12",
+      "isCustomRange": true
+    }
+  },
+  {
+    "id": "log-1797076916268-8rfaz",
+    "timestamp": "2026-12-12T12:01:56.268Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797076814385-rn6xj",
+    "timestamp": "2026-12-12T12:00:14.385Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
     "id": "log-1797076572244-2w0pe",
     "timestamp": "2026-12-12T11:56:12.244Z",
     "level": "info",
@@ -1498,28 +1607,6 @@
       "beer": "Supercell Double NEIPA",
       "bluesky": "Published (218 chars)",
       "instagram": "Published (428 chars)"
-    }
-  },
-  {
-    "id": "log-2",
-    "timestamp": "2026-12-11T09:18:30Z",
-    "level": "info",
-    "step": "AI Copy Generated",
-    "message": "Gemini 4 converted Albiwan check-in review and rating into 2 tailored social posts.",
-    "details": {
-      "model": "gemini-4-hydrogen",
-      "sentiment": "Enthusiastic / Hazy DIPA praise"
-    }
-  },
-  {
-    "id": "log-3",
-    "timestamp": "2026-12-11T09:16:00Z",
-    "level": "info",
-    "step": "Untappd Scraped",
-    "message": "Retrieved latest check-in for @albwan from Untappd with high-res photo and venue metadata.",
-    "details": {
-      "profile": "https://untappd.com/user/albwan",
-      "venue": "The Craft Beer Co. Clerkenwell, London"
     }
   }
 ]

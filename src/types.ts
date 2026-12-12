@@ -93,6 +93,8 @@ export interface Checkin {
   abv: string;
   rating: number;
   venue: string;
+  venueLocation?: string | null;
+  venueUrl?: string | null;
   comment: string;
   photoUrl: string | null;
   checkinDate: string;

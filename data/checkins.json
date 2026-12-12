@@ -21,16 +21,18 @@
     "alreadyPosted": false,
     "tone": "funny",
     "customToneNotes": "",
-    "hookTitle": "Peachy logic at Stacks",
-    "tastingSummary": "My first Bracket Brewing pint was a very decent 6% IPA, with a strong peach flavour nicely offset by Krush and Motueka.",
+    "hookTitle": "Peachy Pints in Bruges",
+    "tastingSummary": "My first Bracket Brewing pint was a very decent 6% IPA with a strong peach flavour neatly balanced by Krush and Motueka.",
     "blueskyPost": {
       "status": "draft",
-      "text": "My first Bracket Brewing pint at Stacks and Fuzzy Logic is a peachy little number. Strong peach flavour offset by Krush and Motueka—very decent for a 6% IPA. Giving it 3.75/5; the logic might be fuzzy, but my palate isn't. #CraftBeer #Untappd #Hoplogger"
+      "text": "My first dance with Bracket Brewing: Fuzzy Logic (6% IPA) at Stacks in Bruges, Belgium. Strong peach flavour, nicely offset by Krush and Motueka, which is more than I can say for my holiday budgeting. Solid 3.75/5! #BracketBrewing #Stacks #CraftBeer"
     },
     "instagramPost": {
       "status": "draft",
-      "caption": "My logic might be fuzzy after a few, but my palate is bang on. Popped into Stacks for my first ever Bracket Brewing pint and went straight for Fuzzy Logic. For a 6% IPA, it's very decent—packed with a strong peach flavour that's nicely offset by the Krush and Motueka hops. Solid 3.75/5 from me, and definitely a brewery I'll be revisiting. What's your go-to hazy IPA at the moment? #CraftBeer #UKCraftBeer #HazyIPA #NewEnglandIPA #BracketBrewing #FuzzyLogic #Untappd #Hoplogger",
+      "caption": "I came to Bruges, Belgium for the medieval charm, and immediately ended up at Stacks drinking Fuzzy Logic. My first time trying Bracket Brewing and, honestly, this 6% hazy IPA is very decent. It's got a strong peach flavour that's nicely offset by the Krush and Motueka hops—far more balanced than my own decision-making on a weekday. I'm giving it a solid 3.75 out of 5 stars. What's the best pint you've stumbled across on holiday? #BracketBrewing #Stacks #CraftBeer #HazyIPA #Bruges #BelgianBeer #BeerReview #PubBanter",
       "mediaUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_10/9bc889319dea14ef058e5f37e9b747ff_c_1620601602_raw.jpg"
-    }
+    },
+    "venueLocation": "Brugge België, West-Vlaanderen",
+    "venueUrl": "https://untappd.com/v/stacks/12371688"
   }
 ]

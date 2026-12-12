@@ -333,6 +333,8 @@ function evaluateScheduleDateWindow(
 
 // In-memory cache for Untappd beer style & ABV metadata keyed by beer path (e.g. /b/bracket-brewing-fuzzy-logic/7660175)
 const beerMetaCache = new Map<string, { style: string; abv: string }>();
+// In-memory cache for Untappd venue geographic location keyed by venue path (e.g. /v/stacks/12371688)
+const venueMetaCache = new Map<string, string | null>();
 
 const UNTAPPD_HEADERS = {
   'User-Agent': 'Hoplogger/1.0 (+https://github.com/albiwan/hoplogger)',
@@ -372,6 +374,120 @@ async function fetchUntappdBeerMeta(beerHref: string): Promise<{ style: string; 
   } catch {
     return fallback;
   }
+}
+
+async function fetchUntappdVenueLocation(venueHref: string): Promise<string | null> {
+  if (!venueHref) return null;
+  const venuePath = venueHref.startsWith('http')
+    ? venueHref.replace(/^https?:\/\/untappd\.com/i, '')
+    : venueHref;
+  if (!venuePath.startsWith('/v/')) return null;
+
+  if (venueMetaCache.has(venuePath)) {
+    return venueMetaCache.get(venuePath) ?? null;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(`https://untappd.com${venuePath}`, {
+      headers: UNTAPPD_HEADERS,
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+
+    const html = await res.text();
+    if (/just a moment|challenges\.cloudflare\.com/i.test(html)) {
+      return null;
+    }
+
+    const $ = cheerio.load(html);
+    let resolvedLocation: string | null = null;
+
+    // 1. Prefer structured Schema.org JSON-LD addressLocality / addressRegion / addressCountry
+    $('script[type="application/ld+json"]').each((_, scriptEl) => {
+      if (resolvedLocation) return;
+      try {
+        const parsed = JSON.parse($(scriptEl).text().trim());
+        const addr = parsed?.address;
+        if (addr && typeof addr === 'object') {
+          const parts = [addr.addressLocality, addr.addressRegion, addr.addressCountry]
+            .map((p) => (typeof p === 'string' ? p.trim() : ''))
+            .filter(Boolean);
+          const uniqueParts = parts.filter(
+            (part, idx) => parts.findIndex((other) => other.toLowerCase() === part.toLowerCase()) === idx
+          );
+          if (uniqueParts.length > 0) {
+            resolvedLocation = uniqueParts.join(', ');
+          }
+        }
+      } catch {
+        // Ignore malformed JSON-LD blocks
+      }
+    });
+
+    // 2. Fallback to page <title> ("Venue Name - City, Region - Untappd")
+    if (!resolvedLocation) {
+      const titleText = $('title').text().trim();
+      const titleParts = titleText.split(' - ').map((s) => s.trim()).filter(Boolean);
+      if (titleParts.length >= 3) {
+        resolvedLocation = titleParts[1];
+      }
+    }
+
+    // 3. Fallback to visible address line
+    if (!resolvedLocation) {
+      const addrText = $('p.address, .venue-header .address, .address')
+        .first()
+        .text()
+        .replace(/\(\s*Map\s*\)/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (addrText) {
+        resolvedLocation = addrText;
+      }
+    }
+
+    venueMetaCache.set(venuePath, resolvedLocation);
+    return resolvedLocation;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveVenueLocationForCheckin(checkin: any): Promise<{ venueLocation: string | null; venueUrl: string | null }> {
+  const existingLoc = typeof checkin?.venueLocation === 'string' ? checkin.venueLocation.trim() : '';
+  const existingUrl = typeof checkin?.venueUrl === 'string' ? checkin.venueUrl.trim() : '';
+  if (existingLoc) {
+    return { venueLocation: existingLoc, venueUrl: existingUrl || null };
+  }
+  if (existingUrl) {
+    const loc = await fetchUntappdVenueLocation(existingUrl);
+    return { venueLocation: loc, venueUrl: existingUrl };
+  }
+  const untappdUrl = typeof checkin?.untappdUrl === 'string' ? checkin.untappdUrl.trim() : '';
+  if (untappdUrl.startsWith('https://untappd.com/')) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(untappdUrl, { headers: UNTAPPD_HEADERS, signal: controller.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        const html = await res.text();
+        const $ = cheerio.load(html);
+        const venueHref = $('a[href*="/v/"]').first().attr('href') || '';
+        if (venueHref) {
+          const fullVenueUrl = venueHref.startsWith('http') ? venueHref : `https://untappd.com${venueHref}`;
+          const loc = await fetchUntappdVenueLocation(venueHref);
+          return { venueLocation: loc, venueUrl: fullVenueUrl };
+        }
+      }
+    } catch {
+      // Ignore check-in lookup failures
+    }
+  }
+  return { venueLocation: null, venueUrl: null };
 }
 
 interface ScrapeUntappdResult {
@@ -476,6 +592,7 @@ async function scrapeUntappdUser(
   const parsedEntries: {
     checkin: any;
     beerHref: string;
+    venueHref: string;
     ts: number;
     windowEval: ReturnType<typeof evaluateScheduleDateWindow>;
   }[] = [];
@@ -497,6 +614,7 @@ async function scrapeUntappdUser(
     const beerHref = beerLink.attr('href') || '';
     const venueLink = textEl.find('a[href*="/v/"]').first();
     const venue = venueLink.text().trim() || 'Untappd Check-in';
+    const venueHref = venueLink.attr('href') || '';
 
     const breweryLink = textEl
       .find('a')
@@ -547,6 +665,7 @@ async function scrapeUntappdUser(
       parsedEntries.push({
         ts: windowEval.parsedDate.getTime(),
         beerHref,
+        venueHref,
         windowEval,
         checkin: {
           id: checkinId,
@@ -556,6 +675,8 @@ async function scrapeUntappdUser(
           abv: 'N/A',
           rating,
           venue,
+          venueLocation: null,
+          venueUrl: venueHref ? (venueHref.startsWith('http') ? venueHref : `https://untappd.com${venueHref}`) : null,
           comment,
           photoUrl,
           checkinDate: windowEval.parsedDate.toISOString(),
@@ -571,14 +692,21 @@ async function scrapeUntappdUser(
 
   parsedEntries.sort((a, b) => b.ts - a.ts);
 
-  // Enrich matched check-ins with real beer style & ABV from Untappd beer pages
+  // Enrich matched check-ins with real beer style, ABV, and venue geographic location
   if (parsedEntries.length > 0) {
     await Promise.all(
       parsedEntries.map(async (entry) => {
-        if (!entry.beerHref) return;
-        const meta = await fetchUntappdBeerMeta(entry.beerHref);
-        entry.checkin.style = meta.style;
-        entry.checkin.abv = meta.abv;
+        const [meta, venueLoc] = await Promise.all([
+          entry.beerHref ? fetchUntappdBeerMeta(entry.beerHref) : Promise.resolve(null),
+          entry.venueHref ? fetchUntappdVenueLocation(entry.venueHref) : Promise.resolve(null)
+        ]);
+        if (meta) {
+          entry.checkin.style = meta.style;
+          entry.checkin.abv = meta.abv;
+        }
+        if (venueLoc) {
+          entry.checkin.venueLocation = venueLoc;
+        }
       })
     );
 
@@ -686,25 +814,89 @@ function resolvePostTone(rawTone?: string): { id: string; label: string; styleDi
   return { id: 'vibrant', ...POST_TONE_GUIDES.vibrant };
 }
 
+function toCamelHashtag(raw: string): string | null {
+  const cleaned = (raw || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/['’`]/g, '');
+  const tokens = cleaned.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (tokens.length === 0) return null;
+  const joined = tokens
+    .map((t) => t.charAt(0).toUpperCase() + t.slice(1))
+    .join('')
+    .slice(0, 45);
+  if (!/[A-Za-z]/.test(joined)) return null;
+  return `#${joined}`;
+}
+
+function ensureRequiredHashtags(text: string, requiredTags: string[], maxLen?: number): string {
+  let result = (text || '').trim();
+  const missing = requiredTags.filter((tag) => {
+    const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return !new RegExp(`(^|\\s)${escaped}(?=\\s|$|[.,!?;:])`, 'i').test(result);
+  });
+  if (missing.length === 0) return result;
+
+  if (!maxLen) {
+    return `${result} ${missing.join(' ')}`.trim();
+  }
+
+  for (const tag of missing) {
+    if (`${result} ${tag}`.length <= maxLen) {
+      result = `${result} ${tag}`;
+      continue;
+    }
+    // Trim generic filler hashtags from the tail if needed so brewery/venue hashtags always fit
+    let candidate = result;
+    const fillerTags = ['#Hoplogger', '#Untappd', '#CraftBeer', '#Beer', '#UKCraftBeer'];
+    for (const filler of fillerTags) {
+      if (`${candidate} ${tag}`.length <= maxLen) break;
+      candidate = candidate
+        .replace(new RegExp(`\\s*${filler}(?=\\s|$)`, 'ig'), '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    }
+    if (`${candidate} ${tag}`.length <= maxLen) {
+      result = `${candidate} ${tag}`.trim();
+    }
+  }
+  return result;
+}
+
 // Gemini AI Post Generator
 async function generateSocialPosts(checkin: any, toneOverride?: string, customToneNotesOverride?: string) {
   const creds = getCredentials();
   const tone = resolvePostTone(toneOverride || checkin.tone || creds.content?.defaultTone || 'vibrant');
   const customNotes = (customToneNotesOverride ?? checkin.customToneNotes ?? creds.content?.customToneNotes ?? '').trim();
 
+  const rawVenue = (checkin.venue || '').trim();
+  const isNamedVenue = Boolean(
+    rawVenue &&
+      !/^untappd check-?in$/i.test(rawVenue) &&
+      !/^local craft pub$/i.test(rawVenue)
+  );
+  const venueForTag = rawVenue.split(',')[0].trim();
+  const breweryTag = toCamelHashtag(checkin.brewery || '');
+  const venueTag = isNamedVenue ? toCamelHashtag(venueForTag) : null;
+  const requiredTags = [breweryTag, venueTag].filter((t): t is string => Boolean(t));
+  const venueLocationLabel = (checkin.venueLocation || '').trim();
+
   addLog('info', 'AI Copy Generator', `Prompting Gemini to craft ${tone.label.toLowerCase()} British English first-person posts for ${checkin.beerName}...`, {
     tone: tone.id,
-    hasCustomNotes: Boolean(customNotes)
+    hasCustomNotes: Boolean(customNotes),
+    venueLocation: venueLocationLabel || null,
+    requiredTags
   });
 
   const prompt = `
 I just checked in a beer on Untappd and I am writing my own social media posts about it:
 
 Beer Name: ${checkin.beerName}
-Brewery: ${checkin.brewery}
+Brewery: ${checkin.brewery}${breweryTag ? ` (Required hashtag: ${breweryTag})` : ''}
 Style: ${checkin.style || 'Craft Beer'}
 ABV: ${checkin.abv || 'N/A'}
-Venue: ${checkin.venue || 'Local Craft Pub'}
+Venue: ${rawVenue || 'Untappd Check-in'}${venueTag ? ` (Required hashtag: ${venueTag})` : ''}
+Venue Geographic Location: ${venueLocationLabel || 'Infer city/country only if explicitly stated in the venue name; otherwise refer carefully to the venue setting without guessing an unverified city'}
 My Rating: ${checkin.rating} out of 5 stars
 My Untappd Review / Tasting Notes: "${checkin.comment || 'Tasting great!'}"
 
@@ -712,27 +904,29 @@ Requested Post Type / Tone: ${tone.label}
 Tone Guidance: ${tone.styleDirection}
 ${customNotes ? `Additional Style Direction: ${customNotes}` : ''}
 
-STRICT LANGUAGE, VOICE & PERSPECTIVE RULES:
+STRICT LANGUAGE, VOICE, LOCATION & HASHTAG RULES:
 - Write EXCLUSIVELY in British English (UK spelling, grammar, and natural pub vocabulary: e.g., flavour, colour, favourite, humour, pint, pub, cheers, cracking, proper, cosy, savour, -ise/-our/-re). NEVER use American English spellings or phrasing (never flavor, color, favorite, humor, realized, neighborhood, canceled, etc.).
 - You MUST write strictly in the FIRST PERSON ("I", "my", "I'm", "me", "just poured", "checked in") as the exact person who drank and checked in this beer and is posting directly to my own Bluesky and Instagram accounts.
 - NEVER write in the third person. Do NOT mention "Albiwan", "@Albiwan", "the drinker", "this beer lover", "he", "she", or "they" when referring to the person drinking or reviewing the beer.
+- WORLD LOCATION REQUIREMENT: In BOTH the Bluesky post and the Instagram post, explicitly reference where in the world the venue is located in natural British English (for example, if the geographic location is "Brugge België, West-Vlaanderen", write "in Bruges, Belgium"; if "Watou België, West-Vlaanderen", write "in Watou, Belgium"; if London, write "in London, UK"). Translate any Dutch/local country spellings like "België" into natural British English ("Belgium").
+- BREWERY & VENUE HASHTAGS REQUIREMENT: Both the Bluesky post AND the Instagram caption MUST include ${breweryTag ? `the brewery hashtag ${breweryTag}` : 'a hashtag for the brewery'}${venueTag ? ` AND the venue hashtag ${venueTag}` : ' AND a hashtag for the venue'}.
 
 Convert my check-in into TWO distinct, authentic, natural-language British English first-person social media posts matching the requested "${tone.label}" tone:
 
 1. Bluesky Post:
 - Strictly in British English and first person ("I" / "my" / implied first-person check-in). Never refer to me in the third person.
-- Strictly under 280 characters so it fits safely within Bluesky's 300-character limit.
-- Clearly mention the beer name, brewery, venue, and my rating.
+- Strictly under 285 characters total (hard Bluesky ceiling is 300 characters, including hashtags!).
+- Clearly mention the beer name, brewery, venue, where in the world the venue was, and my rating.
 - Reflect my Untappd tasting notes in the "${tone.label}" voice.
-- Include 2-4 relevant craft beer hashtags such as #CraftBeer #Untappd #Hoplogger.
+- MUST include ${requiredTags.join(' ')} plus 1-2 short craft beer tags like #CraftBeer (prioritising ${requiredTags.join(' ')} so total stays under 285 characters).
 
 2. Instagram Post:
 - Strictly in British English and first person ("I" / "my" / "I'm") as me sharing my own pint and tasting experience. Never refer to me in the third person.
 - Written unmistakably in the "${tone.label}" tone.
 - Open with a strong first line suited to the chosen tone.
-- Mention the beer name, brewery, venue, my rating, and my personal tasting notes naturally.
+- Mention the beer name, brewery, venue, where in the world the venue was (city and country in British English), my rating, and my personal tasting notes naturally.
 - End with a short conversational question to my followers that fits the chosen tone.
-- Include 6-10 tailored hashtags.
+- Include 6-10 tailored hashtags that MUST include ${requiredTags.join(' ')}.
 
 Also provide a short 'tastingSummary' (1-sentence British English first-person takeaway) and 'hookTitle' (3-6 words in British English).
 `;
@@ -746,7 +940,7 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         model: "gemini-4-hydrogen",
         contents: prompt,
         config: {
-          systemInstruction: `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own social feeds. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never use American English spellings. Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`,
+          systemInstruction: `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own social feeds. Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in both posts. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never use American English spellings. Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: "application/json",
           responseSchema: {
@@ -754,8 +948,8 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
             properties: {
               hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook in British English" },
               tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in British English and first person (I/my)" },
-              blueskyText: { type: Type.STRING, description: "British English first-person Bluesky post text strictly under 280 characters, never referring to the author in third person" },
-              instagramCaption: { type: Type.STRING, description: "Full British English first-person Instagram caption with hashtags, never referring to the author in third person" }
+              blueskyText: { type: Type.STRING, description: "British English first-person Bluesky post text strictly under 285 characters, referencing where in the world the venue was and including hashtags for both the brewery and venue" },
+              instagramCaption: { type: Type.STRING, description: "Full British English first-person Instagram caption referencing where in the world the venue was and including hashtags for both the brewery and venue" }
             },
             required: ["hookTitle", "tastingSummary", "blueskyText", "instagramCaption"]
           }
@@ -767,10 +961,15 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         throw new Error('Model returned an incomplete social post payload.');
       }
 
+      parsed.blueskyText = ensureRequiredHashtags(parsed.blueskyText, requiredTags, 300);
+      parsed.instagramCaption = ensureRequiredHashtags(parsed.instagramCaption, requiredTags);
+
       addLog('success', 'AI Copy Generator', `Generated ${tone.label.toLowerCase()} social copy for '${checkin.beerName}'`, {
         tone: tone.id,
         blueskyChars: parsed.blueskyText.length,
-        instagramChars: parsed.instagramCaption.length
+        instagramChars: parsed.instagramCaption.length,
+        venueLocation: venueLocationLabel || null,
+        requiredTags
       });
 
       return {
@@ -1540,6 +1739,7 @@ app.post('/api/checkins/add', async (req: Request, res: Response) => {
       abv: body.abv || "7.75%",
       rating: body.rating ? parseFloat(body.rating) : 4.5,
       venue: body.venue || "The Craft Beer Co. Clerkenwell, London",
+      venueLocation: (body.venueLocation && String(body.venueLocation).trim()) || null,
       comment: body.comment || "Ripe peach, pineapple gummies, and thick pillowy hop saturation. Stellar!",
       photoUrl: (body.photoUrl && body.photoUrl.trim().length > 0) ? body.photoUrl.trim() : null,
       checkinDate: new Date().toISOString(),
@@ -1758,7 +1958,13 @@ app.post('/api/agent/run', async (req: Request, res: Response) => {
 // POST /api/generate-post (Stage 2: AI copy generation & draft persistence without posting)
 app.post('/api/generate-post', async (req: Request, res: Response) => {
   try {
-    const { tone, customToneNotes, saveDraft = true, ...checkin } = req.body || {};
+    const { tone, customToneNotes, saveDraft = true, ...rawCheckin } = req.body || {};
+    const resolvedVenue = await resolveVenueLocationForCheckin(rawCheckin);
+    const checkin = {
+      ...rawCheckin,
+      venueLocation: rawCheckin.venueLocation || resolvedVenue.venueLocation || null,
+      venueUrl: rawCheckin.venueUrl || resolvedVenue.venueUrl || null
+    };
     const aiResult = await generateSocialPosts(checkin, tone, customToneNotes);
 
     let savedCheckin: any = null;
@@ -1768,6 +1974,8 @@ app.post('/api/generate-post', async (req: Request, res: Response) => {
       if (idx !== -1) {
         checkins[idx] = {
           ...checkins[idx],
+          venueLocation: checkin.venueLocation || checkins[idx].venueLocation || null,
+          venueUrl: checkin.venueUrl || checkins[idx].venueUrl || null,
           tone: aiResult.tone,
           customToneNotes: aiResult.customToneNotes,
           hookTitle: aiResult.hookTitle,
