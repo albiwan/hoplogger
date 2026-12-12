@@ -103,8 +103,8 @@ Hoplogger includes an automated polling engine and agent pipeline (`server.ts`) 
 - **Selectable Post Tones**: Choose the style of every post — **Vibrant**, **Funny**, **Informative**, **Casual**, **Connoisseur**, or **Short & Punchy** — plus an optional custom direction note. Set a saved default tone for scheduled polls and agent runs in the dashboard toolbar or credentials modal, or switch tone on any individual check-in to regenerate and save fresh copy.
 - **Default Polling Cadence**: Every 30 minutes (configurable from 5m to 1440m via UI or `data/credentials.json`).
 - **Individual Pipeline Stages (Step-by-Step Testing)**: Each step of the loop can be triggered independently from the dashboard or API:
-  1. **Stage 1 — Pull Untappd (`POST /api/agent/stage/scrape`)**: Fetches and lists all Untappd check-ins found within your selected date range (`today` back to `checkFromDate`, or today & yesterday by default) so you can inspect every review before generating drafts.
-  2. **Stage 2 — Generate & Review Drafts (`POST /api/generate-post`)**: Generates first-person Bluesky and Instagram copy ("I" / "my") in your selected tone and saves them as editable drafts (`draft`) without publishing yet, so you can review and tweak text before posting.
+  1. **Stage 1 — Pull Untappd (`POST /api/agent/stage/scrape`)**: Fetches and lists live Untappd check-ins for `@Albiwan` found within your selected date range (`today` back to `checkFromDate`, or today & yesterday by default) with real beer styles, ABVs, ratings, and photos.
+  2. **Stage 2 — Generate & Review Drafts (`POST /api/generate-post`)**: Generates British English, first-person Bluesky and Instagram copy ("I" / "my") in your selected tone and saves them as editable drafts (`draft`) without publishing yet, so you can review and tweak text before posting.
   3. **Stage 3 — Post to Bluesky (`POST /api/publish/bluesky`)**: Broadcasts the reviewed Bluesky text and records it in `data/posted_checkins.json`.
   4. **Stage 4 — Post to Instagram (`POST /api/publish/instagram`)**: Broadcasts the reviewed Instagram caption and authentic check-in photo (or cleanly skips if no photo exists).
 

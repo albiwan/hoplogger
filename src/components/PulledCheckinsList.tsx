@@ -1,13 +1,21 @@
 import React from 'react';
-import { Calendar, RefreshCw, Beer, MapPin, Star, Image, FileText, CheckCircle2, Sparkles, ArrowRight } from 'lucide-react';
+import { Calendar, RefreshCw, Beer, MapPin, Star, Image, FileText, CheckCircle2, Sparkles, ArrowRight, AlertTriangle } from 'lucide-react';
 import { Checkin } from '../types';
 
 interface PulledCheckinsListProps {
   checkins: Checkin[];
   windowRange: { start: string; end: string; isCustomRange: boolean } | null;
+  scrapeMeta?: {
+    latestFoundDate: string | null;
+    earliestFoundDate: string | null;
+    publicFeedCapped: boolean;
+    inspectedCount: number;
+  } | null;
+  scrapeError?: string | null;
   selectedCheckinId: string;
   isPulling: boolean;
   onPullCheckins: () => void;
+  onQuickSetFromDate?: (dateStr: string) => void;
   onSelectCheckin: (checkin: Checkin) => void;
   onGenerateForCheckin: (checkin: Checkin) => void;
 }
@@ -15,9 +23,12 @@ interface PulledCheckinsListProps {
 export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
   checkins,
   windowRange,
+  scrapeMeta = null,
+  scrapeError = null,
   selectedCheckinId,
   isPulling,
   onPullCheckins,
+  onQuickSetFromDate,
   onSelectCheckin,
   onGenerateForCheckin,
 }) => {
@@ -66,22 +77,56 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
         </button>
       </div>
 
+      {scrapeError && (
+        <div className="bg-rose-950/40 border border-rose-800/60 rounded-lg p-3.5 text-xs text-rose-200 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-rose-100">Live Untappd pull failed</p>
+            <p className="text-rose-200/90 mt-0.5">{scrapeError}</p>
+          </div>
+        </div>
+      )}
+
       {isPulling && checkins.length === 0 ? (
         <div className="py-8 text-center text-xs text-stone-400">
-          Searching Untappd check-ins for the selected date range...
+          Searching live Untappd check-ins for the selected date range...
         </div>
       ) : checkins.length === 0 ? (
-        <div className="py-8 text-center space-y-2">
+        <div className="py-8 text-center space-y-2.5">
           <Beer className="w-8 h-8 text-stone-600 mx-auto" />
           <p className="text-sm font-medium text-stone-300">
-            No Untappd check-ins found in this time period.
+            No Untappd check-ins found between {windowRange?.start || 'start'} and {windowRange?.end || 'today'}.
           </p>
-          <p className="text-xs text-stone-400 max-w-md mx-auto">
-            Try picking an earlier Check From date in the schedule bar above and re-running Stage 1.
+          <p className="text-xs text-stone-400 max-w-lg mx-auto">
+            {scrapeMeta?.latestFoundDate
+              ? `Latest visible Untappd check-in is from ${scrapeMeta.latestFoundDate}. Choose ${scrapeMeta.latestFoundDate} or earlier in Check From above to include it.`
+              : 'Try picking an earlier Check From date in the schedule bar above and re-running Stage 1.'}
           </p>
+          {scrapeMeta?.latestFoundDate &&
+            windowRange?.start &&
+            scrapeMeta.latestFoundDate < windowRange.start &&
+            onQuickSetFromDate && (
+              <button
+                type="button"
+                onClick={() => onQuickSetFromDate(scrapeMeta.latestFoundDate!)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-stone-950 transition-colors cursor-pointer"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Include Check-ins From {scrapeMeta.latestFoundDate}</span>
+              </button>
+            )}
         </div>
       ) : (
-        <div className="divide-y divide-stone-800/80">
+        <div className="space-y-2">
+          {scrapeMeta?.publicFeedCapped &&
+            windowRange?.start &&
+            scrapeMeta.earliestFoundDate &&
+            windowRange.start < scrapeMeta.earliestFoundDate && (
+              <div className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                Note: Untappd's public profile page shows your {scrapeMeta.inspectedCount} most recent check-ins (oldest visible: {scrapeMeta.earliestFoundDate}).
+              </div>
+            )}
+          <div className="divide-y divide-stone-800/80">
           {checkins.map((item) => {
             const isSelected = item.id === selectedCheckinId;
             const isBlueskyPublished = item.blueskyPost?.status === 'published';
@@ -208,6 +253,7 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
               </div>
             );
           })}
+          </div>
         </div>
       )}
     </section>
