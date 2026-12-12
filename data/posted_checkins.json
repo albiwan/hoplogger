@@ -5,9 +5,31 @@
     "ci-1049279",
     "ci-1796989366664",
     "ci-properjobenglish",
-    "ci-1796990722246"
+    "ci-1796990722246",
+    "ci-fateoftheancient",
+    "ci-nelsonsauvin"
   ],
   "history": [
+    {
+      "id": "ci-nelsonsauvin",
+      "beerName": "Nelson Sauvin Single Hop Pale",
+      "postedAt": "2026-12-12T11:19:17.175Z",
+      "platforms": [
+        "bluesky",
+        "instagram"
+      ],
+      "hasPhoto": true
+    },
+    {
+      "id": "ci-fateoftheancient",
+      "beerName": "Fate of the Ancient Mariner",
+      "postedAt": "2026-12-12T11:19:13.461Z",
+      "platforms": [
+        "bluesky",
+        "instagram"
+      ],
+      "hasPhoto": true
+    },
     {
       "id": "ci-1796990722246",
       "beerName": "Putty Double IPA",

@@ -76,7 +76,8 @@ Hoplogger stores account credentials in a separate, isolated JSON file as specif
   },
   "polling": {
     "intervalMinutes": 30,
-    "active": true
+    "active": true,
+    "checkFromDate": null
   }
 }
 ```
@@ -93,23 +94,21 @@ You can update credentials in two ways:
 ## ⏱️ Polling Engine, Deduplication & Photo Policy
 
 Hoplogger includes an automated polling engine and agent pipeline (`server.ts`) operating under strict production rules:
-- **Latest Check-in Only**: The agent inspects strictly the topmost/latest check-in from Albiwan's Untappd feed.
-- **Deduplication Registry (`data/posted_checkins.json`)**: Tracks every check-in ID that has ever been published. If the latest check-in was already posted, the agent logs an audit note and skips execution to **never repeat a post**.
+- **Schedule Date Range Picker (`polling.checkFromDate`)**: By default, Hoplogger only considers beers checked in on the **same day** or **one day before** the schedule run date. You can also choose a **Check From** date in the dashboard toolbar or Credentials & Settings modal (`polling.checkFromDate`) so the process searches for check-ins from **today back to your selected date** (resetting to blank restores the 1-day default).
+- **Latest Check-in Only**: Among check-ins within the eligible date window, the agent selects strictly the single latest check-in from `@Albiwan`'s feed.
+- **Deduplication Registry (`data/posted_checkins.json`)**: Tracks every check-in ID that has ever been published. If the latest eligible check-in was already posted, the agent logs an audit note and skips execution to **never repeat a post**.
 - **Strict No-Photo Policy**: If an Untappd check-in does not include a photo, Hoplogger **never creates or fabricates an artificial picture**. In this case:
   - **Bluesky**: Publishes as an authentic, high-engagement text-only post.
   - **Instagram**: Since Instagram requires media, Instagram posting is cleanly skipped with an audit log entry.
 - **Selectable Post Tones**: Choose the style of every post — **Vibrant**, **Funny**, **Informative**, **Casual**, **Connoisseur**, or **Short & Punchy** — plus an optional custom direction note. Set a saved default tone for scheduled polls and agent runs in the dashboard toolbar or credentials modal, or switch tone on any individual check-in to regenerate and save fresh copy.
 - **Default Polling Cadence**: Every 30 minutes (configurable from 5m to 1440m via UI or `data/credentials.json`).
-- **Loop Sequence**:
-  1. Polls `https://untappd.com/user/Albiwan` and inspects the single latest check-in.
-  2. Queries `data/posted_checkins.json` — skips if already posted.
-  3. If new, extracts beer, brewery, venue, rating, comment notes, and authentic photo (if present).
-  4. Calls Gemini AI (`gemini-4-hydrogen`) using the selected tone and any optional style notes.
-  5. Broadcasts to Bluesky ATProto XRPC endpoint (`com.atproto.repo.createRecord`).
-  6. Dispatches to Instagram (only if an authentic photo exists).
-  7. Records check-in ID in `data/posted_checkins.json` and updates `data/agent_logs.json`.
+- **Individual Pipeline Stages (Step-by-Step Testing)**: Each step of the loop can be triggered independently from the dashboard or API:
+  1. **Stage 1 — Pull Untappd (`POST /api/agent/stage/scrape`)**: Fetches and lists all Untappd check-ins found within your selected date range (`today` back to `checkFromDate`, or today & yesterday by default) so you can inspect every review before generating drafts.
+  2. **Stage 2 — Generate & Review Drafts (`POST /api/generate-post`)**: Generates first-person Bluesky and Instagram copy ("I" / "my") in your selected tone and saves them as editable drafts (`draft`) without publishing yet, so you can review and tweak text before posting.
+  3. **Stage 3 — Post to Bluesky (`POST /api/publish/bluesky`)**: Broadcasts the reviewed Bluesky text and records it in `data/posted_checkins.json`.
+  4. **Stage 4 — Post to Instagram (`POST /api/publish/instagram`)**: Broadcasts the reviewed Instagram caption and authentic check-in photo (or cleanly skips if no photo exists).
 
-You can also trigger the loop immediately on demand via the **Execute Full Agent Loop** button in the dashboard or via `POST /api/agent/run`.
+You can run any stage individually or trigger the full automated loop via **Run Full Loop** or `POST /api/agent/run`.
 
 ---
 

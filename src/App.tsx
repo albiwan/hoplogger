@@ -6,8 +6,9 @@ import { CheckinsHistory } from './components/CheckinsHistory';
 import { AgentLogs } from './components/AgentLogs';
 import { CredentialsModal } from './components/CredentialsModal';
 import { NewCheckinModal } from './components/NewCheckinModal';
+import { PulledCheckinsList } from './components/PulledCheckinsList';
 import { Checkin, AppCredentials, AgentLog, POST_TONES, PostTone } from './types';
-import { Beer, CheckCircle2, AlertCircle, Info, ExternalLink } from 'lucide-react';
+import { Beer, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
 export default function App() {
   const [checkins, setCheckins] = useState<Checkin[]>([]);
@@ -18,11 +19,15 @@ export default function App() {
 
   const [isRunningAgent, setIsRunningAgent] = useState(false);
   const [activeAgentStep, setActiveAgentStep] = useState(0);
+  const [isPullingStage, setIsPullingStage] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [isSavingCreds, setIsSavingCreds] = useState(false);
   const [isSubmittingCheckin, setIsSubmittingCheckin] = useState(false);
   const [isLoadingLogs, setIsLoadingLogs] = useState(false);
+
+  const [pulledCheckins, setPulledCheckins] = useState<Checkin[]>([]);
+  const [pulledWindow, setPulledWindow] = useState<{ start: string; end: string; isCustomRange: boolean } | null>(null);
 
   const [isCredentialsModalOpen, setIsCredentialsModalOpen] = useState(false);
   const [isNewCheckinModalOpen, setIsNewCheckinModalOpen] = useState(false);
@@ -63,6 +68,10 @@ export default function App() {
       if (credsRes.ok) {
         const crData = await credsRes.json();
         setCredentials(crData.credentials);
+        // Pull Stage 1 Untappd check-ins for the saved period on first load
+        if (pulledWindow === null) {
+          handleRunStageScrape(crData.credentials?.polling?.checkFromDate ?? null, true);
+        }
       }
 
       if (logsRes.ok) {
@@ -111,10 +120,15 @@ export default function App() {
       // Step 4: Instagram Dispatch & Complete
       const activeTone = credentials?.content?.defaultTone || 'vibrant';
       const activeNotes = credentials?.content?.customToneNotes || '';
+      const activeCheckFromDate = credentials?.polling?.checkFromDate || null;
       const res = await fetch('/api/agent/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tone: activeTone, customToneNotes: activeNotes }),
+        body: JSON.stringify({
+          tone: activeTone,
+          customToneNotes: activeNotes,
+          checkFromDate: activeCheckFromDate
+        }),
       });
       const data = await res.json();
 
@@ -125,11 +139,19 @@ export default function App() {
           setSelectedCheckin(data.result.checkin);
         }
         await fetchData();
-        showToast(`Notice: '${data.result.checkin?.beerName || 'Latest check-in'}' was already posted. No repeat post made.`, 'info');
+        if (data.result.reason === 'outside_date_window') {
+          showToast(data.result.message || 'No check-ins from today or yesterday found. Schedule skipped.', 'info');
+        } else {
+          showToast(`Notice: '${data.result.checkin?.beerName || 'Latest check-in'}' was already posted. No repeat post made.`, 'info');
+        }
       } else if (data.result?.checkin) {
-        setSelectedCheckin(data.result.checkin);
+        const updatedCheckin = data.result.checkin;
+        setSelectedCheckin(updatedCheckin);
+        setPulledCheckins((prev) =>
+          prev.map((c) => (c.id === updatedCheckin.id ? { ...updatedCheckin, alreadyPosted: true } : c))
+        );
         await fetchData();
-        showToast(`Loop finished! Posted "${data.result.checkin.beerName}" to Bluesky${data.result.checkin.photoUrl ? ' & Instagram' : ' (Instagram skipped: no photo)'}.`);
+        showToast(`Loop finished! Posted "${updatedCheckin.beerName}" to Bluesky${updatedCheckin.photoUrl ? ' & Instagram' : ' (Instagram skipped: no photo)'}.`);
       } else {
         showToast('Agent loop executed and recorded in logs.', 'info');
       }
@@ -173,7 +195,126 @@ export default function App() {
     }
   };
 
-  // Regenerate copy for a checkin
+  // Stage 1 Standalone: Pull Untappd check-ins for selected period
+  const handleRunStageScrape = async (overrideFromDate?: string | null, silent = false) => {
+    setIsPullingStage(true);
+    try {
+      const activeFrom =
+        overrideFromDate !== undefined ? overrideFromDate : (credentials?.polling?.checkFromDate ?? null);
+      const res = await fetch('/api/agent/stage/scrape', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ checkFromDate: activeFrom }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const list: Checkin[] = data.checkins || [];
+        setPulledCheckins(list);
+        setPulledWindow(data.window || null);
+        if (list.length > 0) {
+          setSelectedCheckin((prev) => {
+            if (prev && list.some((item) => item.id === prev.id)) {
+              return list.find((item) => item.id === prev.id) || list[0];
+            }
+            return list.find((item) => !item.alreadyPosted) || list[0];
+          });
+        }
+        if (!silent) {
+          showToast(
+            list.length > 0
+              ? `Stage 1: Pulled ${list.length} Untappd check-in${list.length === 1 ? '' : 's'} (${data.window?.start} to ${data.window?.end}).`
+              : `Stage 1: No check-ins found between ${data.window?.start} and ${data.window?.end}.`,
+            list.length > 0 ? 'success' : 'info'
+          );
+        }
+        fetch('/api/logs')
+          .then((r) => r.json())
+          .then((l) => setLogs(l.logs || []))
+          .catch(() => {});
+      } else if (!silent) {
+        showToast(`Stage 1 pull failed: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      if (!silent) {
+        showToast(`Stage 1 pull failed: ${err.message}`, 'error');
+      }
+    } finally {
+      setIsPullingStage(false);
+    }
+  };
+
+  // Update schedule checkFromDate preference
+  const handleChangeCheckFromDate = async (newDate: string | null) => {
+    const prevDate = credentials?.polling?.checkFromDate ?? null;
+    setCredentials((prev) =>
+      prev
+        ? {
+            ...prev,
+            polling: {
+              ...prev.polling,
+              checkFromDate: newDate,
+            },
+          }
+        : prev
+    );
+    try {
+      const res = await fetch('/api/preferences/schedule', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ checkFromDate: newDate }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(
+          newDate
+            ? `Schedule window set to check from today back to ${newDate}.`
+            : 'Schedule window reset to today & yesterday only.'
+        );
+        handleRunStageScrape(newDate, true);
+      } else {
+        setCredentials((prev) =>
+          prev
+            ? {
+                ...prev,
+                polling: { ...prev.polling, checkFromDate: prevDate },
+              }
+            : prev
+        );
+        showToast(`Could not update schedule date: ${data.error || 'Invalid date'}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Could not update schedule date: ${err.message}`, 'error');
+    }
+  };
+
+  // Update draft text inline while reviewing before publishing
+  const handleUpdateDraftText = (checkinId: string, platform: 'bluesky' | 'instagram', value: string) => {
+    const applyPatch = (c: Checkin): Checkin => {
+      if (c.id !== checkinId) return c;
+      if (platform === 'bluesky') {
+        return {
+          ...c,
+          blueskyPost: {
+            ...(c.blueskyPost || { status: 'draft' }),
+            text: value,
+          },
+        };
+      }
+      return {
+        ...c,
+        instagramPost: {
+          ...(c.instagramPost || { status: c.photoUrl ? 'draft' : 'skipped', mediaUrl: c.photoUrl }),
+          caption: value,
+        },
+      };
+    };
+
+    setSelectedCheckin((prev) => (prev ? applyPatch(prev) : prev));
+    setPulledCheckins((prev) => prev.map(applyPatch));
+    setCheckins((prev) => prev.map(applyPatch));
+  };
+
+  // Stage 2 Standalone: Generate / Regenerate copy draft for a checkin without publishing
   const handleRegenerateCopy = async (checkin: Checkin, tone: PostTone, customToneNotes?: string) => {
     setIsGenerating(true);
     const label = POST_TONES.find((t) => t.id === tone)?.label || tone;
@@ -181,12 +322,12 @@ export default function App() {
       const res = await fetch('/api/generate-post', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...checkin, tone, customToneNotes }),
+        body: JSON.stringify({ ...checkin, tone, customToneNotes, saveDraft: true }),
       });
       const data = await res.json();
 
       if (res.ok && data.success && data.result) {
-        const updated: Checkin = {
+        const updated: Checkin = data.checkin || {
           ...checkin,
           tone: data.result.tone || tone,
           customToneNotes: data.result.customToneNotes ?? customToneNotes,
@@ -204,8 +345,12 @@ export default function App() {
         };
 
         setSelectedCheckin(updated);
-        setCheckins((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-        showToast(`Generated ${label.toLowerCase()} social copy.`);
+        setPulledCheckins((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+        setCheckins((prev) => {
+          const exists = prev.some((c) => c.id === updated.id);
+          return exists ? prev.map((c) => (c.id === updated.id ? updated : c)) : [updated, ...prev];
+        });
+        showToast(`Stage 2: Generated ${label.toLowerCase()} draft for "${updated.beerName}". Review before posting.`);
       } else {
         showToast(`Copy generation failed: ${data.error || 'Please try again.'}`, 'error');
       }
@@ -216,31 +361,44 @@ export default function App() {
     }
   };
 
-  // Publish to Bluesky
+  // Stage 3 Standalone: Publish reviewed Bluesky draft
   const handlePublishBluesky = async (text: string, checkinId: string) => {
     setIsPublishing(true);
     try {
+      const sourceCheckin =
+        (selectedCheckin?.id === checkinId ? selectedCheckin : null) ||
+        pulledCheckins.find((c) => c.id === checkinId) ||
+        checkins.find((c) => c.id === checkinId);
+
       const res = await fetch('/api/publish/bluesky', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, checkinId }),
+        body: JSON.stringify({ text, checkinId, checkin: sourceCheckin }),
       });
       const data = await res.json();
 
-      if (data.success) {
-        showToast('Post broadcasted to Bluesky successfully!');
-        if (selectedCheckin && selectedCheckin.id === checkinId) {
-          setSelectedCheckin({
-            ...selectedCheckin,
-            blueskyPost: {
-              ...(selectedCheckin.blueskyPost || { text }),
-              status: 'published',
-              postedAt: new Date().toISOString(),
-              uri: data.result?.uri,
-            },
-          });
-        }
+      if (res.ok && data.success) {
+        showToast('Stage 3: Published reviewed post to Bluesky!');
+        const applyBlueskyPublish = (c: Checkin): Checkin =>
+          c.id !== checkinId
+            ? c
+            : {
+                ...c,
+                alreadyPosted: true,
+                blueskyPost: {
+                  ...(c.blueskyPost || { text }),
+                  text,
+                  status: 'published',
+                  postedAt: data.result?.postedAt || new Date().toISOString(),
+                  uri: data.result?.uri,
+                },
+              };
+
+        setSelectedCheckin((prev) => (prev ? applyBlueskyPublish(prev) : prev));
+        setPulledCheckins((prev) => prev.map(applyBlueskyPublish));
         await fetchData();
+      } else {
+        showToast(`Bluesky publish failed: ${data.error || 'Unknown error'}`, 'error');
       }
     } catch (err: any) {
       showToast(`Bluesky publish error: ${err.message}`, 'error');
@@ -249,31 +407,49 @@ export default function App() {
     }
   };
 
-  // Publish to Instagram
+  // Stage 4 Standalone: Publish reviewed Instagram draft
   const handlePublishInstagram = async (caption: string, photoUrl: string | null, checkinId: string) => {
     setIsPublishing(true);
     try {
+      const sourceCheckin =
+        (selectedCheckin?.id === checkinId ? selectedCheckin : null) ||
+        pulledCheckins.find((c) => c.id === checkinId) ||
+        checkins.find((c) => c.id === checkinId);
+
       const res = await fetch('/api/publish/instagram', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ caption, photoUrl, checkinId }),
+        body: JSON.stringify({ caption, photoUrl, checkinId, checkin: sourceCheckin }),
       });
       const data = await res.json();
 
-      if (data.success) {
-        showToast('Post broadcasted to Instagram successfully!');
-        if (selectedCheckin && selectedCheckin.id === checkinId) {
-          setSelectedCheckin({
-            ...selectedCheckin,
-            instagramPost: {
-              ...(selectedCheckin.instagramPost || { caption }),
-              status: 'published',
-              postedAt: new Date().toISOString(),
-              mediaUrl: photoUrl,
-            },
-          });
+      if (res.ok && data.success) {
+        if (data.result?.status === 'skipped') {
+          showToast('Stage 4: Instagram skipped (no photo in Untappd check-in).', 'info');
+        } else {
+          showToast('Stage 4: Published reviewed post to Instagram!');
         }
+        const applyInstaPublish = (c: Checkin): Checkin =>
+          c.id !== checkinId
+            ? c
+            : {
+                ...c,
+                alreadyPosted: data.result?.status === 'published' ? true : c.alreadyPosted,
+                instagramPost: {
+                  ...(c.instagramPost || { caption }),
+                  caption,
+                  status: data.result?.status || 'published',
+                  postedAt: data.result?.postedAt || null,
+                  mediaUrl: photoUrl,
+                  permalink: data.result?.permalink,
+                },
+              };
+
+        setSelectedCheckin((prev) => (prev ? applyInstaPublish(prev) : prev));
+        setPulledCheckins((prev) => prev.map(applyInstaPublish));
         await fetchData();
+      } else {
+        showToast(`Instagram publish failed: ${data.error || 'Unknown error'}`, 'error');
       }
     } catch (err: any) {
       showToast(`Instagram publish error: ${err.message}`, 'error');
@@ -296,6 +472,7 @@ export default function App() {
         setCredentials(newCreds);
         showToast('Credentials saved to data/credentials.json!');
         await fetchData();
+        handleRunStageScrape(newCreds.polling?.checkFromDate ?? null, true);
       }
     } catch (err: any) {
       showToast(`Failed to save credentials: ${err.message}`, 'error');
@@ -382,14 +559,36 @@ export default function App() {
 
       {/* Main Content Viewport */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-        {/* Agent Runner & Polling Control Strip */}
+        {/* Agent Runner & Individual Pipeline Controls */}
         <AgentRunner
           isRunning={isRunningAgent}
           activeStep={activeAgentStep}
           onRunAgent={handleRunAgent}
+          onRunStageScrape={() => handleRunStageScrape()}
+          onRunStageGenerate={() => {
+            if (!selectedCheckin) return;
+            const tone = selectedCheckin.tone || credentials?.content?.defaultTone || 'vibrant';
+            const notes = selectedCheckin.customToneNotes ?? credentials?.content?.customToneNotes ?? '';
+            handleRegenerateCopy(selectedCheckin, tone, notes);
+          }}
+          onRunStageBluesky={() => {
+            if (!selectedCheckin?.blueskyPost?.text) return;
+            handlePublishBluesky(selectedCheckin.blueskyPost.text, selectedCheckin.id);
+          }}
+          onRunStageInstagram={() => {
+            if (!selectedCheckin?.photoUrl || !selectedCheckin?.instagramPost?.caption) return;
+            handlePublishInstagram(selectedCheckin.instagramPost.caption, selectedCheckin.photoUrl, selectedCheckin.id);
+          }}
+          isPullingStage={isPullingStage}
+          isGeneratingStage={isGenerating}
+          isPublishingStage={isPublishing}
+          selectedCheckin={selectedCheckin}
+          pulledCount={pulledCheckins.length}
           credentials={credentials}
           defaultTone={credentials?.content?.defaultTone || 'vibrant'}
           onChangeDefaultTone={handleChangeDefaultTone}
+          checkFromDate={credentials?.polling?.checkFromDate || null}
+          onChangeCheckFromDate={handleChangeCheckFromDate}
           onTogglePolling={handleTogglePolling}
           onOpenNewCheckinModal={() => setIsNewCheckinModalOpen(true)}
           onOpenCredentials={() => setIsCredentialsModalOpen(true)}
@@ -399,10 +598,28 @@ export default function App() {
         {/* Tab 1: Live Review & Post Transformation Studio */}
         {activeTab === 'dashboard' && (
           <div className="space-y-6">
+            <PulledCheckinsList
+              checkins={pulledCheckins}
+              windowRange={pulledWindow}
+              selectedCheckinId={selectedCheckin?.id || ''}
+              isPulling={isPullingStage}
+              onPullCheckins={() => handleRunStageScrape()}
+              onSelectCheckin={(c) => {
+                setSelectedCheckin(c);
+              }}
+              onGenerateForCheckin={(c) => {
+                setSelectedCheckin(c);
+                const tone = c.tone || credentials?.content?.defaultTone || 'vibrant';
+                const notes = c.customToneNotes ?? credentials?.content?.customToneNotes ?? '';
+                handleRegenerateCopy(c, tone, notes);
+              }}
+            />
+
             <CheckinViewer
               checkin={selectedCheckin}
               defaultTone={credentials?.content?.defaultTone || 'vibrant'}
               onRegenerateCopy={handleRegenerateCopy}
+              onUpdateDraftText={handleUpdateDraftText}
               onPublishBluesky={handlePublishBluesky}
               onPublishInstagram={handlePublishInstagram}
               isGenerating={isGenerating}
@@ -414,6 +631,7 @@ export default function App() {
               checkins={checkins}
               selectedCheckinId={selectedCheckin?.id || ''}
               untappdUser={credentials?.untappd?.username || 'Albiwan'}
+              checkFromDate={credentials?.polling?.checkFromDate || null}
               onSelectCheckin={(c) => {
                 setSelectedCheckin(c);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -429,6 +647,7 @@ export default function App() {
               checkins={checkins}
               selectedCheckinId={selectedCheckin?.id || ''}
               untappdUser={credentials?.untappd?.username || 'Albiwan'}
+              checkFromDate={credentials?.polling?.checkFromDate || null}
               onSelectCheckin={(c) => {
                 setSelectedCheckin(c);
                 setActiveTab('dashboard');

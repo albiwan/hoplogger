@@ -25,6 +25,7 @@ interface CheckinViewerProps {
   checkin: Checkin | null;
   defaultTone: PostTone;
   onRegenerateCopy: (checkin: Checkin, tone: PostTone, customToneNotes?: string) => Promise<void>;
+  onUpdateDraftText?: (checkinId: string, platform: 'bluesky' | 'instagram', value: string) => void;
   onPublishBluesky: (text: string, checkinId: string) => Promise<void>;
   onPublishInstagram: (caption: string, photoUrl: string | null, checkinId: string) => Promise<void>;
   isGenerating: boolean;
@@ -35,6 +36,7 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   checkin,
   defaultTone,
   onRegenerateCopy,
+  onUpdateDraftText,
   onPublishBluesky,
   onPublishInstagram,
   isGenerating,
@@ -43,12 +45,23 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   const [activePlatform, setActivePlatform] = useState<'bluesky' | 'instagram' | 'both'>('both');
   const [selectedTone, setSelectedTone] = useState<PostTone>(checkin?.tone || defaultTone || 'vibrant');
   const [customNotes, setCustomNotes] = useState<string>(checkin?.customToneNotes || '');
+  const [blueskyDraft, setBlueskyDraft] = useState<string>(checkin?.blueskyPost?.text || '');
+  const [instagramDraft, setInstagramDraft] = useState<string>(checkin?.instagramPost?.caption || '');
   const [copiedType, setCopiedType] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedTone(checkin?.tone || defaultTone || 'vibrant');
     setCustomNotes(checkin?.customToneNotes || '');
-  }, [checkin?.id, checkin?.tone, checkin?.customToneNotes, defaultTone]);
+    setBlueskyDraft(checkin?.blueskyPost?.text || '');
+    setInstagramDraft(checkin?.instagramPost?.caption || '');
+  }, [
+    checkin?.id,
+    checkin?.tone,
+    checkin?.customToneNotes,
+    checkin?.blueskyPost?.text,
+    checkin?.instagramPost?.caption,
+    defaultTone
+  ]);
 
   if (!checkin) {
     return (
@@ -70,7 +83,7 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
 
   const activeToneMeta = POST_TONES.find((t) => t.id === selectedTone) || POST_TONES[0];
 
-  const blueskyChars = checkin.blueskyPost?.text?.length || 0;
+  const blueskyChars = blueskyDraft.length;
   const blueskyMax = 300;
   const charPercentage = Math.min(100, Math.round((blueskyChars / blueskyMax) * 100));
 
@@ -333,10 +346,10 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
             <button
               onClick={() => onRegenerateCopy(checkin, selectedTone, customNotes)}
               disabled={isGenerating}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-stone-800 transition-colors flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-stone-800 transition-colors flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />
-              <span>{isGenerating ? 'Generating...' : 'Regenerate Copy'}</span>
+              <span>{isGenerating ? 'Generating...' : blueskyDraft ? 'Regenerate Drafts (Stage 2)' : 'Generate Drafts (Stage 2)'}</span>
             </button>
           </div>
 
@@ -363,27 +376,38 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                             @hoplogger.bsky.social
                           </span>
                         </h4>
-                        <span className="text-[10px] text-stone-400">Auto-formatted for 300-char limit</span>
+                        <span className="text-[11px] text-stone-400">
+                          {checkin.blueskyPost?.status === 'published'
+                            ? 'Published to Bluesky'
+                            : blueskyDraft
+                            ? 'Stage 2 Draft · Edit or review before posting'
+                            : 'Run Stage 2 to generate draft'}
+                        </span>
                       </div>
                     </div>
 
                     <span
-                      className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded ${
-                        blueskyChars > 300
-                          ? 'bg-rose-950 text-rose-300 border border-rose-800'
-                          : 'bg-stone-950 text-stone-300 border border-stone-800'
+                      className={`text-[11px] font-mono tabular-nums font-semibold ${
+                        blueskyChars > 300 ? 'text-rose-400' : 'text-stone-300'
                       }`}
                     >
                       {blueskyChars} / 300 chars
                     </span>
                   </div>
 
-                  {/* Bluesky Post Content */}
-                  <div className="my-4 bg-stone-950 border border-stone-800 rounded-lg p-4 font-sans text-sm text-stone-200 whitespace-pre-wrap leading-relaxed">
-                    {checkin.blueskyPost?.text || (
-                      <span className="text-stone-500 italic">No Bluesky post generated yet.</span>
-                    )}
-                  </div>
+                  {/* Editable Bluesky Draft Content */}
+                  <textarea
+                    rows={5}
+                    value={blueskyDraft}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBlueskyDraft(val);
+                      onUpdateDraftText?.(checkin.id, 'bluesky', val);
+                    }}
+                    placeholder="Run Stage 2 (Generate Drafts) to create Bluesky copy for review..."
+                    aria-label="Bluesky post draft text"
+                    className="w-full my-4 bg-stone-950 border border-stone-800 focus:border-blue-400 focus:outline-none rounded-lg p-3.5 font-sans text-sm text-stone-200 placeholder-stone-500 leading-relaxed resize-y"
+                  />
 
                   {/* Character meter bar */}
                   <div className="w-full bg-stone-800 h-1.5 rounded-full overflow-hidden mb-3">
@@ -399,8 +423,9 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                 {/* Bluesky Actions */}
                 <div className="pt-3 border-t border-stone-800 flex items-center justify-between gap-2">
                   <button
-                    onClick={() => copyToClipboard(checkin.blueskyPost?.text || '', 'bluesky')}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium text-stone-300 hover:text-white hover:bg-stone-800 transition-colors flex items-center gap-1.5 border border-stone-800"
+                    onClick={() => copyToClipboard(blueskyDraft, 'bluesky')}
+                    disabled={!blueskyDraft}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium text-stone-300 hover:text-white hover:bg-stone-800 transition-colors flex items-center gap-1.5 border border-stone-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {copiedType === 'bluesky' ? (
                       <>
@@ -416,12 +441,12 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                   </button>
 
                   <button
-                    onClick={() => onPublishBluesky(checkin.blueskyPost?.text || '', checkin.id)}
-                    disabled={isPublishing || !checkin.blueskyPost?.text}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-500 hover:bg-blue-400 active:bg-blue-600 text-white transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                    onClick={() => onPublishBluesky(blueskyDraft, checkin.id)}
+                    disabled={isPublishing || !blueskyDraft.trim()}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-500 hover:bg-blue-400 active:bg-blue-600 text-white transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Post to Bluesky</span>
+                    <span>{checkin.blueskyPost?.status === 'published' ? 'Re-post Bluesky (Stage 3)' : 'Post to Bluesky (Stage 3)'}</span>
                   </button>
                 </div>
               </div>
@@ -448,16 +473,24 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                             @hoplogger101
                           </span>
                         </h4>
-                        <span className="text-[10px] text-stone-400">Vibrant caption & craft tags</span>
+                        <span className="text-[11px] text-stone-400">
+                          {!checkin.photoUrl
+                            ? 'No photo · Skipped'
+                            : checkin.instagramPost?.status === 'published'
+                            ? 'Published to Instagram'
+                            : instagramDraft
+                            ? 'Stage 2 Draft · Edit or review before posting'
+                            : 'Run Stage 2 to generate draft'}
+                        </span>
                       </div>
                     </div>
 
-                    <span className="text-[11px] font-mono text-stone-400 bg-stone-950 px-2 py-0.5 rounded border border-stone-800">
-                      {checkin.photoUrl ? 'Photo + Caption' : 'No Photo · Skipped'}
+                    <span className="text-[11px] font-mono text-stone-400">
+                      {checkin.photoUrl ? 'Photo + Caption' : 'Text-only check-in'}
                     </span>
                   </div>
 
-                  {/* Instagram Post Mockup Box */}
+                  {/* Instagram Post Mockup / Editable Draft */}
                   {!checkin.photoUrl ? (
                     <div className="my-4 bg-stone-950 border border-stone-800/80 rounded-lg p-5 text-center space-y-2">
                       <span className="text-xs font-semibold text-amber-400 block">
@@ -476,24 +509,31 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                           </div>
                           <span className="font-semibold text-stone-200">hoplogger101</span>
                         </div>
-                        <span className="text-[11px] text-stone-400">{checkin.venue}</span>
+                        <span className="text-[11px] text-stone-400 truncate max-w-[180px]">{checkin.venue}</span>
                       </div>
 
-                      <div className="font-sans text-xs sm:text-sm text-stone-200 whitespace-pre-wrap leading-relaxed max-h-56 overflow-y-auto pr-1">
-                        {checkin.instagramPost?.caption || (
-                          <span className="text-stone-500 italic">No Instagram caption generated yet.</span>
-                        )}
-                      </div>
+                      <textarea
+                        rows={6}
+                        value={instagramDraft}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setInstagramDraft(val);
+                          onUpdateDraftText?.(checkin.id, 'instagram', val);
+                        }}
+                        placeholder="Run Stage 2 (Generate Drafts) to create Instagram caption for review..."
+                        aria-label="Instagram caption draft text"
+                        className="w-full bg-stone-900/60 border border-stone-800 focus:border-pink-400 focus:outline-none rounded-md p-3 font-sans text-xs sm:text-sm text-stone-200 placeholder-stone-500 leading-relaxed resize-y"
+                      />
 
                       <div className="flex items-center gap-4 pt-2 border-t border-stone-900 text-stone-400 text-xs">
-                        <span className="flex items-center gap-1 hover:text-rose-400 cursor-pointer">
-                          <Heart className="w-4 h-4" /> 148
+                        <span className="flex items-center gap-1">
+                          <Heart className="w-4 h-4" />
                         </span>
-                        <span className="flex items-center gap-1 hover:text-stone-200 cursor-pointer">
-                          <MessageCircle className="w-4 h-4" /> 24
+                        <span className="flex items-center gap-1">
+                          <MessageCircle className="w-4 h-4" />
                         </span>
-                        <span className="flex items-center gap-1 hover:text-stone-200 cursor-pointer ml-auto">
-                          <Bookmark className="w-4 h-4" />
+                        <span className="font-mono tabular-nums text-[11px] ml-auto">
+                          {instagramDraft.length} chars
                         </span>
                       </div>
                     </div>
@@ -503,9 +543,9 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                 {/* Instagram Actions */}
                 <div className="pt-3 border-t border-stone-800 flex items-center justify-between gap-2">
                   <button
-                    onClick={() => copyToClipboard(checkin.instagramPost?.caption || '', 'instagram')}
-                    disabled={!checkin.instagramPost?.caption}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium text-stone-300 hover:text-white hover:bg-stone-800 transition-colors flex items-center gap-1.5 border border-stone-800 disabled:opacity-40"
+                    onClick={() => copyToClipboard(instagramDraft, 'instagram')}
+                    disabled={!instagramDraft}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium text-stone-300 hover:text-white hover:bg-stone-800 transition-colors flex items-center gap-1.5 border border-stone-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {copiedType === 'instagram' ? (
                       <>
@@ -523,17 +563,23 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                   <button
                     onClick={() =>
                       onPublishInstagram(
-                        checkin.instagramPost?.caption || '',
+                        instagramDraft,
                         checkin.photoUrl,
                         checkin.id
                       )
                     }
-                    disabled={isPublishing || !checkin.photoUrl || !checkin.instagramPost?.caption}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+                    disabled={isPublishing || !checkin.photoUrl || !instagramDraft.trim()}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
                     title={!checkin.photoUrl ? 'Skipped: No photo attached' : 'Post to Instagram'}
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>{checkin.photoUrl ? 'Post to Instagram' : 'Skipped (No Photo)'}</span>
+                    <span>
+                      {!checkin.photoUrl
+                        ? 'Skipped (No Photo)'
+                        : checkin.instagramPost?.status === 'published'
+                        ? 'Re-post Instagram (Stage 4)'
+                        : 'Post to Instagram (Stage 4)'}
+                    </span>
                   </button>
                 </div>
               </div>

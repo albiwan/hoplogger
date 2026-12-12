@@ -1,14 +1,25 @@
 import React from 'react';
-import { Play, Loader2, Sparkles, Clock, CheckCircle2, ShieldCheck, Plus, Radio, Sliders } from 'lucide-react';
-import { AppCredentials, POST_TONES, PostTone } from '../types';
+import { Play, Loader2, Sparkles, Clock, CheckCircle2, ShieldCheck, Plus, Radio, Sliders, Calendar, X } from 'lucide-react';
+import { AppCredentials, Checkin, POST_TONES, PostTone } from '../types';
 
 interface AgentRunnerProps {
   isRunning: boolean;
   activeStep: number; // 0 = idle, 1 = untappd, 2 = gemini, 3 = bluesky, 4 = instagram, 5 = done
   onRunAgent: () => void;
+  onRunStageScrape: () => void;
+  onRunStageGenerate: () => void;
+  onRunStageBluesky: () => void;
+  onRunStageInstagram: () => void;
+  isPullingStage: boolean;
+  isGeneratingStage: boolean;
+  isPublishingStage: boolean;
+  selectedCheckin: Checkin | null;
+  pulledCount: number;
   credentials: AppCredentials | null;
   defaultTone: PostTone;
   onChangeDefaultTone: (tone: PostTone) => void;
+  checkFromDate: string | null;
+  onChangeCheckFromDate: (date: string | null) => void;
   onTogglePolling: () => void;
   onOpenNewCheckinModal: () => void;
   onOpenCredentials: () => void;
@@ -23,9 +34,20 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
   isRunning,
   activeStep,
   onRunAgent,
+  onRunStageScrape,
+  onRunStageGenerate,
+  onRunStageBluesky,
+  onRunStageInstagram,
+  isPullingStage,
+  isGeneratingStage,
+  isPublishingStage,
+  selectedCheckin,
+  pulledCount,
   credentials,
   defaultTone,
   onChangeDefaultTone,
+  checkFromDate,
+  onChangeCheckFromDate,
   onTogglePolling,
   onOpenNewCheckinModal,
   onOpenCredentials,
@@ -36,12 +58,63 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
   const untappdUser = credentials?.untappd?.username || 'Albiwan';
   const blueskyId = credentials?.bluesky?.identifier || 'hoplogger.bsky.social';
   const instaId = credentials?.instagram?.username || 'hoplogger101@gmail.com';
+  const now = new Date();
+  const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-  const steps = [
-    { num: 1, label: 'Scrape Untappd', desc: `@${untappdUser} check-in & photo` },
-    { num: 2, label: 'Gemini AI Copy', desc: 'Craft natural social posts' },
-    { num: 3, label: 'Bluesky Publish', desc: 'ATProto record post' },
-    { num: 4, label: 'Instagram Publish', desc: 'Media & caption broadcast' },
+  const hasBlueskyDraft = Boolean(selectedCheckin?.blueskyPost?.text?.trim());
+  const hasInstaDraft = Boolean(selectedCheckin?.photoUrl && selectedCheckin?.instagramPost?.caption?.trim());
+  const isBlueskyPublished = selectedCheckin?.blueskyPost?.status === 'published';
+  const isInstaPublished = selectedCheckin?.instagramPost?.status === 'published';
+
+  const stages = [
+    {
+      num: 1,
+      label: 'Pull Untappd',
+      desc: checkFromDate ? `${checkFromDate} to today (${pulledCount})` : `Today / yesterday (${pulledCount})`,
+      actionLabel: isPullingStage ? 'Pulling...' : 'Run Stage 1',
+      onAction: onRunStageScrape,
+      busy: isPullingStage,
+      disabled: isRunning || isPullingStage,
+      completed: pulledCount > 0,
+    },
+    {
+      num: 2,
+      label: 'Generate Drafts',
+      desc: selectedCheckin ? selectedCheckin.beerName : 'Select a check-in first',
+      actionLabel: isGeneratingStage ? 'Writing...' : 'Run Stage 2',
+      onAction: onRunStageGenerate,
+      busy: isGeneratingStage,
+      disabled: isRunning || isGeneratingStage || !selectedCheckin,
+      completed: hasBlueskyDraft,
+    },
+    {
+      num: 3,
+      label: 'Post Bluesky',
+      desc: isBlueskyPublished ? 'Published to Bluesky' : hasBlueskyDraft ? 'Draft ready to post' : 'Needs Stage 2 draft',
+      actionLabel: isPublishingStage ? 'Posting...' : isBlueskyPublished ? 'Re-post' : 'Run Stage 3',
+      onAction: onRunStageBluesky,
+      busy: isPublishingStage,
+      disabled: isRunning || isPublishingStage || !hasBlueskyDraft,
+      completed: isBlueskyPublished,
+    },
+    {
+      num: 4,
+      label: 'Post Instagram',
+      desc: !selectedCheckin
+        ? 'Select a check-in first'
+        : !selectedCheckin.photoUrl
+        ? 'No photo (will skip)'
+        : isInstaPublished
+        ? 'Published to Instagram'
+        : hasInstaDraft
+        ? 'Photo + caption ready'
+        : 'Needs Stage 2 draft',
+      actionLabel: isPublishingStage ? 'Posting...' : !selectedCheckin?.photoUrl ? 'No Photo' : isInstaPublished ? 'Re-post' : 'Run Stage 4',
+      onAction: onRunStageInstagram,
+      busy: isPublishingStage,
+      disabled: isRunning || isPublishingStage || !hasInstaDraft,
+      completed: isInstaPublished,
+    },
   ];
 
   return (
@@ -61,7 +134,7 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
           <span>Instagram: <strong className="text-stone-200">{instaId}</strong></span>
         </div>
 
-        {/* Tone & Polling Scheduler Controls */}
+        {/* Tone, Schedule Date Picker & Polling Controls */}
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <label className="flex items-center gap-2 bg-stone-950 px-2.5 py-1.5 rounded-lg border border-stone-800 whitespace-nowrap shrink-0">
             <Sliders className="w-3.5 h-3.5 text-amber-400" />
@@ -80,14 +153,48 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
             </select>
           </label>
 
+          <div className="flex items-center gap-1.5 bg-stone-950 px-2.5 py-1.5 rounded-lg border border-stone-800 whitespace-nowrap shrink-0">
+            <Calendar className="w-3.5 h-3.5 text-amber-400" />
+            <label htmlFor="toolbarCheckFromDate" className="text-stone-400 cursor-pointer">
+              Check From:
+            </label>
+            <input
+              id="toolbarCheckFromDate"
+              type="date"
+              max={todayYmd}
+              value={checkFromDate || ''}
+              onChange={(e) => onChangeCheckFromDate(e.target.value ? e.target.value : null)}
+              aria-label="Check Untappd check-ins from date"
+              title={
+                checkFromDate
+                  ? `Searching check-ins from today back to ${checkFromDate}`
+                  : 'Default: searches today and yesterday only. Pick a date to look back further.'
+              }
+              className="bg-transparent text-amber-400 font-semibold font-mono text-xs focus:outline-none cursor-pointer [color-scheme:dark]"
+            />
+            {checkFromDate ? (
+              <button
+                type="button"
+                onClick={() => onChangeCheckFromDate(null)}
+                title="Reset to default (today or yesterday)"
+                aria-label="Reset check-from date to default"
+                className="p-0.5 text-stone-400 hover:text-stone-200 rounded transition-colors cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            ) : (
+              <span className="text-[11px] text-stone-500 font-normal">(1d)</span>
+            )}
+          </div>
+
           <div className="flex items-center gap-2 bg-stone-950 px-2.5 py-1.5 rounded-lg border border-stone-800">
-            <Radio className={`w-3.5 h-3.5 ${isPollingActive ? 'text-emerald-400 animate-pulse' : 'text-stone-500'}`} />
+            <Radio className={`w-3.5 h-3.5 ${isPollingActive ? 'text-emerald-400' : 'text-stone-500'}`} />
             <span className="text-stone-300 font-medium">
               Auto-Polling: <strong className="tabular-nums font-mono text-amber-400">{interval}m</strong>
             </span>
             <button
               onClick={onTogglePolling}
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors ${
+              className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isPollingActive
                   ? 'bg-emerald-950/80 text-emerald-300 hover:bg-emerald-900/80 border border-emerald-800/60'
                   : 'bg-stone-800 text-stone-300 hover:bg-stone-700'
@@ -99,7 +206,7 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
 
           <button
             onClick={onOpenNewCheckinModal}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-stone-800 hover:bg-stone-700 text-stone-200 flex items-center gap-1.5 transition-colors border border-stone-700"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-stone-800 hover:bg-stone-700 text-stone-200 flex items-center gap-1.5 transition-colors border border-stone-700 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5 text-amber-400" />
             <span>Test Check-in</span>
@@ -110,92 +217,115 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
       {/* Main Agent Action Area */}
       <div className="pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         {/* Left: Primary CTA & Explanation */}
-        <div className="lg:col-span-5 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-400">
+        <div className="lg:col-span-4 space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-amber-400">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Automated Social Agent Loop</span>
+            <span>Interactive Loop & Scheduler</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
             Untappd to Social Publisher
           </h2>
           <p className="text-xs sm:text-sm text-stone-400 leading-relaxed">
-            Polls Albiwan's Untappd review feed, extracts beer, venue, star rating & photo, converts them into vibrant social copy via Gemini AI, and posts straight to Bluesky & Instagram.
+            Run each stage separately to pull @{untappdUser}'s check-ins{' '}
+            {checkFromDate ? (
+              <>
+                from today back to <strong className="text-stone-200 font-mono">{checkFromDate}</strong>
+              </>
+            ) : (
+              'from today or yesterday'
+            )}
+            , review and edit drafts before posting, or trigger the full loop automatically.
           </p>
 
           <div className="pt-2 flex flex-wrap items-center gap-3">
             <button
               onClick={onRunAgent}
               disabled={isRunning}
-              className="px-5 py-2.5 rounded-lg text-sm font-semibold bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-stone-950 transition-all flex items-center gap-2.5 shadow-md disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+              className="px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-stone-950 transition-all flex items-center gap-2 shadow-sm disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isRunning ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin text-stone-950" />
-                  <span>Agent Executing Loop...</span>
+                  <span>Running Full Loop...</span>
                 </>
               ) : (
                 <>
                   <Play className="w-4 h-4 fill-current text-stone-950" />
-                  <span>Execute Full Agent Loop</span>
+                  <span>Run Full Loop</span>
                 </>
               )}
             </button>
 
             <button
               onClick={onOpenCredentials}
-              className="px-3 py-2 rounded-lg text-xs font-medium text-stone-300 hover:text-white hover:bg-stone-800 transition-colors border border-stone-800"
+              className="px-3.5 py-2 rounded-lg text-xs font-medium text-stone-300 hover:text-white hover:bg-stone-800 transition-colors border border-stone-800 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Configure Credentials
+              Configure Settings
             </button>
           </div>
         </div>
 
-        {/* Right: Step-by-Step Visual Pipeline */}
-        <div className="lg:col-span-7 bg-stone-950 border border-stone-800/80 rounded-xl p-4">
+        {/* Right: Individual Runnable Pipeline Stages */}
+        <div className="lg:col-span-8 bg-stone-950 border border-stone-800/80 rounded-xl p-4">
           <div className="text-xs font-medium text-stone-400 pb-3 flex items-center justify-between">
             <span className="flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-stone-400" />
-              <span>Pipeline Stages</span>
+              <span>Individual Pipeline Stages</span>
             </span>
-            <span className="font-mono text-stone-500 text-[11px]">
-              {isRunning ? `Step ${activeStep} of 4` : 'Ready for trigger'}
+            <span className="font-mono tabular-nums text-stone-400 text-[11px]">
+              {isRunning ? `Full loop · Stage ${activeStep} of 4` : 'Click any stage to run independently'}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {steps.map((st) => {
-              const isCurrent = isRunning && activeStep === st.num;
-              const isPast = isRunning ? activeStep > st.num : false;
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {stages.map((st) => {
+              const isCurrent = (isRunning && activeStep === st.num) || st.busy;
+              const isPast = isRunning ? activeStep > st.num : st.completed;
 
               return (
                 <div
                   key={st.num}
-                  className={`p-3 rounded-lg border transition-all ${
+                  className={`p-3 rounded-lg border flex flex-col justify-between gap-2.5 transition-colors ${
                     isCurrent
-                      ? 'bg-amber-500/10 border-amber-500/50 shadow-sm'
+                      ? 'bg-amber-500/10 border-amber-500/50'
                       : isPast
-                      ? 'bg-emerald-950/20 border-emerald-800/50'
+                      ? 'bg-emerald-950/15 border-emerald-800/40'
                       : 'bg-stone-900/60 border-stone-800'
                   }`}
                 >
-                  <div className="flex items-center justify-between pb-1.5">
-                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-stone-800 text-stone-300">
-                      0{st.num}
-                    </span>
-                    {isCurrent ? (
-                      <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin" />
-                    ) : isPast ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    ) : (
-                      <span className="w-1.5 h-1.5 rounded-full bg-stone-700" />
-                    )}
+                  <div>
+                    <div className="flex items-center justify-between pb-1.5">
+                      <span className="text-[11px] font-mono tabular-nums font-semibold text-stone-400">
+                        0{st.num}
+                      </span>
+                      {isCurrent ? (
+                        <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin" />
+                      ) : isPast ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <span className="text-[10px] text-stone-500 font-mono">Ready</span>
+                      )}
+                    </div>
+                    <h4 className="text-xs font-semibold text-stone-100 truncate">
+                      {st.label}
+                    </h4>
+                    <p className="text-[11px] text-stone-400 truncate pt-0.5" title={st.desc}>
+                      {st.desc}
+                    </p>
                   </div>
-                  <h4 className="text-xs font-semibold text-stone-200 truncate">
-                    {st.label}
-                  </h4>
-                  <p className="text-[11px] text-stone-400 truncate pt-0.5">
-                    {st.desc}
-                  </p>
+
+                  <button
+                    type="button"
+                    onClick={st.onAction}
+                    disabled={st.disabled}
+                    className={`w-full px-2.5 py-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                      st.num === 1
+                        ? 'bg-stone-800 hover:bg-stone-700 text-amber-300 border border-stone-700'
+                        : 'bg-stone-950 hover:bg-stone-800 text-stone-200 border border-stone-800'
+                    }`}
+                  >
+                    {st.actionLabel}
+                  </button>
                 </div>
               );
             })}
@@ -221,3 +351,4 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
     </div>
   );
 };
+
