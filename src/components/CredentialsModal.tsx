@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, KeyRound, Eye, EyeOff, Save, Check, FileCode, Clock, Sliders } from 'lucide-react';
+import { X, KeyRound, Eye, EyeOff, Save, Check, FileCode, Clock, Sliders, Calendar } from 'lucide-react';
 import { AppCredentials, POST_TONES, PostTone } from '../types';
 
 interface CredentialsModalProps {
@@ -300,6 +300,53 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
                 <label htmlFor="pollingActive" className="text-xs font-medium text-stone-200 cursor-pointer">
                   Enable automatic background polling
                 </label>
+              </div>
+
+              <div className="sm:col-span-2 pt-2 border-t border-stone-900">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="modalCheckFromDate" className="text-xs font-medium text-stone-300 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Check Check-ins From Date (Today Back To Selected Date)</span>
+                  </label>
+                  {formData.polling.checkFromDate && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({
+                          ...formData,
+                          polling: { ...formData.polling, checkFromDate: null }
+                        })
+                      }
+                      className="text-[11px] text-amber-400 hover:text-amber-300 font-medium cursor-pointer"
+                    >
+                      Reset to Default (1 day)
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="modalCheckFromDate"
+                  type="date"
+                  max={(() => {
+                    const n = new Date();
+                    return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+                  })()}
+                  value={formData.polling.checkFromDate || ''}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      polling: {
+                        ...formData.polling,
+                        checkFromDate: e.target.value ? e.target.value : null
+                      }
+                    })
+                  }
+                  className="w-full sm:w-64 bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 focus:outline-none focus:border-emerald-400 font-mono [color-scheme:dark]"
+                />
+                <p className="text-[11px] text-stone-400 mt-1">
+                  {formData.polling.checkFromDate
+                    ? `Looks for check-ins from today back to ${formData.polling.checkFromDate}.`
+                    : 'Leave blank to use the default window (same day or 1 day before).'}
+                </p>
               </div>
             </div>
           </div>

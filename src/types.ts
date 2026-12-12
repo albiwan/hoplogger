@@ -45,6 +45,7 @@ export interface PollingConfig {
   intervalMinutes: number;
   active: boolean;
   lastPolledAt: string | null;
+  checkFromDate?: string | null;
 }
 
 export interface AppCredentials {
@@ -96,6 +97,7 @@ export interface Checkin {
   instagramPost?: InstagramPostData;
   source?: string;
   status?: string;
+  alreadyPosted?: boolean;
 }
 
 export interface AgentLog {

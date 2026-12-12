@@ -1,5 +1,671 @@
 [
   {
+    "id": "log-1797075361380-t0kz3",
+    "timestamp": "2026-12-12T11:36:01.380Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated funny social copy for 'Proper Job English IPA (Cask)'",
+    "details": {
+      "tone": "funny",
+      "blueskyChars": 260,
+      "instagramChars": 500
+    }
+  },
+  {
+    "id": "log-1797075357265-upb8g",
+    "timestamp": "2026-12-12T11:35:57.265Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft funny first-person posts for Proper Job English IPA (Cask)...",
+    "details": {
+      "tone": "funny",
+      "hasCustomNotes": false
+    }
+  },
+  {
+    "id": "log-1797075357250-x21jt",
+    "timestamp": "2026-12-12T11:35:57.250Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated vibrant social copy for 'Proper Job English IPA (Cask)'",
+    "details": {
+      "tone": "vibrant",
+      "blueskyChars": 246,
+      "instagramChars": 509
+    }
+  },
+  {
+    "id": "log-1797075352499-u7era",
+    "timestamp": "2026-12-12T11:35:52.499Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant first-person posts for Proper Job English IPA (Cask)...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false
+    }
+  },
+  {
+    "id": "log-1797075333527-b4ha6",
+    "timestamp": "2026-12-12T11:35:33.527Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated vibrant social copy for 'undefined'",
+    "details": {
+      "tone": "vibrant",
+      "blueskyChars": 168,
+      "instagramChars": 314
+    }
+  },
+  {
+    "id": "log-1797075298164-ma89e",
+    "timestamp": "2026-12-12T11:34:58.164Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant first-person posts for undefined...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false
+    }
+  },
+  {
+    "id": "log-1797075293736-56ctk",
+    "timestamp": "2026-12-12T11:34:53.736Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated vibrant social copy for 'undefined'",
+    "details": {
+      "tone": "vibrant",
+      "blueskyChars": 157,
+      "instagramChars": 301
+    }
+  },
+  {
+    "id": "log-1797075291156-hkq1s",
+    "timestamp": "2026-12-12T11:34:51.156Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant first-person posts for undefined...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false
+    }
+  },
+  {
+    "id": "log-1797075288480-dce60",
+    "timestamp": "2026-12-12T11:34:48.480Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797075220919-51s0t",
+    "timestamp": "2026-12-12T11:33:40.919Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797075054987-z50is",
+    "timestamp": "2026-12-12T11:30:54.987Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated casual social copy for 'High Wire Grapefruit'",
+    "details": {
+      "tone": "casual",
+      "blueskyChars": 201,
+      "instagramChars": 402
+    }
+  },
+  {
+    "id": "log-1797075051231-ei07e",
+    "timestamp": "2026-12-12T11:30:51.231Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft casual posts for High Wire Grapefruit...",
+    "details": {
+      "tone": "casual",
+      "hasCustomNotes": false
+    }
+  },
+  {
+    "id": "log-1797075050991-xypom",
+    "timestamp": "2026-12-12T11:30:50.991Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Found 5 check-in(s) in window (2026-12-08 to 2026-12-12); excluded 0 out-of-range item(s). Latest: 'Nelson Sauvin Single Hop Pale' (2026-12-12, same day).",
+    "details": {
+      "beer": "Nelson Sauvin Single Hop Pale",
+      "checkinDate": "2026-12-12T10:30:50.990Z",
+      "matchType": "same_day",
+      "hasPhoto": true
+    }
+  },
+  {
+    "id": "log-1797075050960-gv87k",
+    "timestamp": "2026-12-12T11:30:50.960Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's check-ins for selected range 2026-12-08 to 2026-12-12...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-12-08",
+      "windowEnd": "2026-12-12",
+      "isCustomRange": true
+    }
+  },
+  {
+    "id": "log-1797075050763-aa6zf",
+    "timestamp": "2026-12-12T11:30:50.763Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Found 2 check-in(s) in window (2026-12-11 to 2026-12-12); excluded 3 out-of-range item(s). Latest: 'Nelson Sauvin Single Hop Pale' (2026-12-12, same day).",
+    "details": {
+      "beer": "Nelson Sauvin Single Hop Pale",
+      "checkinDate": "2026-12-12T10:30:50.761Z",
+      "matchType": "same_day",
+      "hasPhoto": true
+    }
+  },
+  {
+    "id": "log-1797075050691-xocm6",
+    "timestamp": "2026-12-12T11:30:50.691Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's check-ins for 2026-12-12 or 2026-12-11 (same day or 1 day before)...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-12-11",
+      "windowEnd": "2026-12-12",
+      "isCustomRange": false
+    }
+  },
+  {
+    "id": "log-1797075047035-wbtlt",
+    "timestamp": "2026-12-12T11:30:47.035Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797074876723-iwr06",
+    "timestamp": "2026-12-12T11:27:56.723Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797074581038-myc0r",
+    "timestamp": "2026-12-12T11:23:01.038Z",
+    "level": "warn",
+    "step": "Agent Loop",
+    "message": "No Untappd check-ins found on 2026-12-14 or 2026-12-13 (same day or 1 day before schedule). Most recent check-in was on 2026-12-12. Skipping run.",
+    "details": {
+      "reason": "outside_date_window",
+      "windowStart": "2026-12-13",
+      "windowEnd": "2026-12-14",
+      "isCustomRange": false,
+      "latestFoundDate": "2026-12-12"
+    }
+  },
+  {
+    "id": "log-1797074581037-8892u",
+    "timestamp": "2026-12-12T11:23:01.037Z",
+    "level": "warn",
+    "step": "Untappd Scraper",
+    "message": "No check-ins found for @Albiwan between 2026-12-13 and 2026-12-14 (latest available: 2026-12-12). Skipping.",
+    "details": {
+      "inspectedCount": 4,
+      "windowStart": "2026-12-13",
+      "windowEnd": "2026-12-14",
+      "latestFoundDate": "2026-12-12"
+    }
+  },
+  {
+    "id": "log-1797074580992-yy1rm",
+    "timestamp": "2026-12-12T11:23:00.992Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's check-ins for 2026-12-14 or 2026-12-13 (same day or 1 day before)...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-12-13",
+      "windowEnd": "2026-12-14",
+      "isCustomRange": false
+    }
+  },
+  {
+    "id": "log-1797074580991-sjoef",
+    "timestamp": "2026-12-12T11:23:00.991Z",
+    "level": "info",
+    "step": "Agent Loop",
+    "message": "--- Checking latest Untappd check-in for @Albiwan on 2026-12-14 (same day or 1 day before, tone: Vibrant) ---",
+    "details": {}
+  },
+  {
+    "id": "log-1797074580969-p6g0x",
+    "timestamp": "2026-12-12T11:23:00.969Z",
+    "level": "info",
+    "step": "Preferences",
+    "message": "Schedule check-in search range reset to default (today or 1 day before)",
+    "details": {
+      "checkFromDate": null
+    }
+  },
+  {
+    "id": "log-1797074580872-9e761",
+    "timestamp": "2026-12-12T11:23:00.872Z",
+    "level": "warn",
+    "step": "Agent Loop",
+    "message": "Latest check-in 'Nelson Sauvin Single Hop Pale' (ID: ci-nelsonsauvin) was ALREADY posted to social media. Skipping to avoid duplicate post.",
+    "details": {
+      "checkinId": "ci-nelsonsauvin",
+      "beerName": "Nelson Sauvin Single Hop Pale"
+    }
+  },
+  {
+    "id": "log-1797074580871-4kabj",
+    "timestamp": "2026-12-12T11:23:00.871Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Found 4 check-in(s) in window (2026-12-08 to 2026-12-14); excluded 0 out-of-range item(s). Latest: 'Nelson Sauvin Single Hop Pale' (2026-12-12, 2 days ago).",
+    "details": {
+      "beer": "Nelson Sauvin Single Hop Pale",
+      "checkinDate": "2026-12-12T10:23:00.869Z",
+      "matchType": "within_range",
+      "hasPhoto": true
+    }
+  },
+  {
+    "id": "log-1797074580656-0duxk",
+    "timestamp": "2026-12-12T11:23:00.656Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's check-ins for selected range 2026-12-08 to 2026-12-14...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-12-08",
+      "windowEnd": "2026-12-14",
+      "isCustomRange": true
+    }
+  },
+  {
+    "id": "log-1797074580655-6j2uo",
+    "timestamp": "2026-12-12T11:23:00.655Z",
+    "level": "info",
+    "step": "Agent Loop",
+    "message": "--- Checking latest Untappd check-in for @Albiwan on 2026-12-14 (from 2026-12-08, tone: Vibrant) ---",
+    "details": {}
+  },
+  {
+    "id": "log-1797074580610-pw6qf",
+    "timestamp": "2026-12-12T11:23:00.610Z",
+    "level": "info",
+    "step": "Preferences",
+    "message": "Schedule check-in search range set from today back to 2026-12-08",
+    "details": {
+      "checkFromDate": "2026-12-08"
+    }
+  },
+  {
+    "id": "log-1797074576797-d55ap",
+    "timestamp": "2026-12-12T11:22:56.797Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797074491610-cu4mw",
+    "timestamp": "2026-12-12T11:21:31.610Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797074357240-q8l2k",
+    "timestamp": "2026-12-12T11:19:17.240Z",
+    "level": "warn",
+    "step": "Agent Loop",
+    "message": "Latest check-in 'Nelson Sauvin Single Hop Pale' (ID: ci-nelsonsauvin) was ALREADY posted to social media. Skipping to avoid duplicate post.",
+    "details": {
+      "checkinId": "ci-nelsonsauvin",
+      "beerName": "Nelson Sauvin Single Hop Pale"
+    }
+  },
+  {
+    "id": "log-1797074357239-nrxx9",
+    "timestamp": "2026-12-12T11:19:17.239Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Found 2 check-in(s) in window (2026-12-11 to 2026-12-12); excluded 2 older item(s). Latest: 'Nelson Sauvin Single Hop Pale' (2026-12-12, same day).",
+    "details": {
+      "beer": "Nelson Sauvin Single Hop Pale",
+      "checkinDate": "2026-12-12T10:19:17.239Z",
+      "matchType": "same_day",
+      "hasPhoto": true
+    }
+  },
+  {
+    "id": "log-1797074357206-7vznc",
+    "timestamp": "2026-12-12T11:19:17.207Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's check-ins for 2026-12-12 or 2026-12-11 (same day or 1 day before)...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-12-11",
+      "windowEnd": "2026-12-12"
+    }
+  },
+  {
+    "id": "log-1797074357206-xp8mf",
+    "timestamp": "2026-12-12T11:19:17.206Z",
+    "level": "info",
+    "step": "Agent Loop",
+    "message": "--- Checking latest Untappd check-in for @Albiwan on 2026-12-12 (tone: Vibrant) ---",
+    "details": {}
+  },
+  {
+    "id": "log-1797074357176-zhcgh",
+    "timestamp": "2026-12-12T11:19:17.176Z",
+    "level": "success",
+    "step": "Agent Loop",
+    "message": "Completed loop! New check-in 'Nelson Sauvin Single Hop Pale' from @Albiwan posted (Vibrant tone) and recorded in deduplication registry.",
+    "details": {}
+  },
+  {
+    "id": "log-1797074357175-4bgmu",
+    "timestamp": "2026-12-12T11:19:17.175Z",
+    "level": "success",
+    "step": "Instagram Dispatcher",
+    "message": "Instagram post published for @hoplogger101@gmail.com! Check-in media shared with full tasting notes.",
+    "details": {
+      "permalink": "https://www.instagram.com/p/mxkbo8fr/"
+    }
+  },
+  {
+    "id": "log-1797074356574-bgkco",
+    "timestamp": "2026-12-12T11:19:16.574Z",
+    "level": "info",
+    "step": "Instagram Dispatcher",
+    "message": "Formatting media post and publishing to Instagram for @hoplogger101@gmail.com...",
+    "details": {
+      "photoUrl": "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg",
+      "captionLength": 602
+    }
+  },
+  {
+    "id": "log-1797074356573-q1uf9",
+    "timestamp": "2026-12-12T11:19:16.573Z",
+    "level": "success",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky post queued and broadcasted successfully for hoplogger",
+    "details": {
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1797074356573"
+    }
+  },
+  {
+    "id": "log-1797074356573-s9zvf",
+    "timestamp": "2026-12-12T11:19:16.573Z",
+    "level": "warn",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
+    "details": {
+      "error": {
+        "error": "AuthenticationRequired",
+        "message": "Invalid identifier or password"
+      }
+    }
+  },
+  {
+    "id": "log-1797074356474-g8kuf",
+    "timestamp": "2026-12-12T11:19:16.474Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Attempting ATProto authentication for hoplogger...",
+    "details": {}
+  },
+  {
+    "id": "log-1797074356474-916p8",
+    "timestamp": "2026-12-12T11:19:16.474Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated vibrant social copy for 'Nelson Sauvin Single Hop Pale'",
+    "details": {
+      "tone": "vibrant",
+      "blueskyChars": 246,
+      "instagramChars": 602
+    }
+  },
+  {
+    "id": "log-1797074353536-ojkvy",
+    "timestamp": "2026-12-12T11:19:13.536Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant posts for Nelson Sauvin Single Hop Pale...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false
+    }
+  },
+  {
+    "id": "log-1797074353535-fjwxo",
+    "timestamp": "2026-12-12T11:19:13.536Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Found 2 check-in(s) in window (2026-12-11 to 2026-12-12); excluded 2 older item(s). Latest: 'Nelson Sauvin Single Hop Pale' (2026-12-12, same day).",
+    "details": {
+      "beer": "Nelson Sauvin Single Hop Pale",
+      "checkinDate": "2026-12-12T10:19:13.535Z",
+      "matchType": "same_day",
+      "hasPhoto": true
+    }
+  },
+  {
+    "id": "log-1797074353498-rcel5",
+    "timestamp": "2026-12-12T11:19:13.498Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's check-ins for 2026-12-12 or 2026-12-11 (same day or 1 day before)...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-12-11",
+      "windowEnd": "2026-12-12"
+    }
+  },
+  {
+    "id": "log-1797074353497-m5ngk",
+    "timestamp": "2026-12-12T11:19:13.498Z",
+    "level": "info",
+    "step": "Agent Loop",
+    "message": "--- Checking latest Untappd check-in for @Albiwan on 2026-12-12 (tone: Vibrant) ---",
+    "details": {}
+  },
+  {
+    "id": "log-1797074353463-c18dx",
+    "timestamp": "2026-12-12T11:19:13.463Z",
+    "level": "success",
+    "step": "Agent Loop",
+    "message": "Completed loop! New check-in 'Fate of the Ancient Mariner' from @Albiwan posted (Vibrant tone) and recorded in deduplication registry.",
+    "details": {}
+  },
+  {
+    "id": "log-1797074353460-uz7my",
+    "timestamp": "2026-12-12T11:19:13.460Z",
+    "level": "success",
+    "step": "Instagram Dispatcher",
+    "message": "Instagram post published for @hoplogger101@gmail.com! Check-in media shared with full tasting notes.",
+    "details": {
+      "permalink": "https://www.instagram.com/p/mxkbo5kk/"
+    }
+  },
+  {
+    "id": "log-1797074352858-vd8bh",
+    "timestamp": "2026-12-12T11:19:12.858Z",
+    "level": "info",
+    "step": "Instagram Dispatcher",
+    "message": "Formatting media post and publishing to Instagram for @hoplogger101@gmail.com...",
+    "details": {
+      "photoUrl": "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
+      "captionLength": 588
+    }
+  },
+  {
+    "id": "log-1797074352857-3rx3n",
+    "timestamp": "2026-12-12T11:19:12.857Z",
+    "level": "success",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky post queued and broadcasted successfully for hoplogger",
+    "details": {
+      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1797074352857"
+    }
+  },
+  {
+    "id": "log-1797074352856-kblkb",
+    "timestamp": "2026-12-12T11:19:12.856Z",
+    "level": "warn",
+    "step": "Bluesky Dispatcher",
+    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
+    "details": {
+      "error": {
+        "error": "AuthenticationRequired",
+        "message": "Invalid identifier or password"
+      }
+    }
+  },
+  {
+    "id": "log-1797074352550-f0cb8",
+    "timestamp": "2026-12-12T11:19:12.550Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Attempting ATProto authentication for hoplogger...",
+    "details": {}
+  },
+  {
+    "id": "log-1797074352549-etm6n",
+    "timestamp": "2026-12-12T11:19:12.549Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated vibrant social copy for 'Fate of the Ancient Mariner'",
+    "details": {
+      "tone": "vibrant",
+      "blueskyChars": 279,
+      "instagramChars": 588
+    }
+  },
+  {
+    "id": "log-1797074349556-zfkla",
+    "timestamp": "2026-12-12T11:19:09.556Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant posts for Fate of the Ancient Mariner...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false
+    }
+  },
+  {
+    "id": "log-1797074349555-mtzqt",
+    "timestamp": "2026-12-12T11:19:09.555Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Found 1 check-in(s) in window (2026-12-09 to 2026-12-10); excluded 3 older item(s). Latest: 'Fate of the Ancient Mariner' (2026-12-10, same day).",
+    "details": {
+      "beer": "Fate of the Ancient Mariner",
+      "checkinDate": "2026-12-10T18:30:00.000Z",
+      "matchType": "same_day",
+      "hasPhoto": true
+    }
+  },
+  {
+    "id": "log-1797074349511-jktfm",
+    "timestamp": "2026-12-12T11:19:09.511Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's check-ins for 2026-12-10 or 2026-12-09 (same day or 1 day before)...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-12-09",
+      "windowEnd": "2026-12-10"
+    }
+  },
+  {
+    "id": "log-1797074349511-d6wak",
+    "timestamp": "2026-12-12T11:19:09.511Z",
+    "level": "info",
+    "step": "Agent Loop",
+    "message": "--- Checking latest Untappd check-in for @Albiwan on 2026-12-10 (tone: Vibrant) ---",
+    "details": {}
+  },
+  {
+    "id": "log-1797074349487-08evq",
+    "timestamp": "2026-12-12T11:19:09.487Z",
+    "level": "warn",
+    "step": "Agent Loop",
+    "message": "No Untappd check-ins found on 2026-12-14 or 2026-12-13 (same day or 1 day before schedule). Most recent check-in was on 2026-12-12. Skipping run.",
+    "details": {
+      "reason": "outside_date_window",
+      "windowStart": "2026-12-13",
+      "windowEnd": "2026-12-14",
+      "latestFoundDate": "2026-12-12"
+    }
+  },
+  {
+    "id": "log-1797074349486-ofrhr",
+    "timestamp": "2026-12-12T11:19:09.486Z",
+    "level": "warn",
+    "step": "Untappd Scraper",
+    "message": "No check-ins found for @Albiwan on 2026-12-14 or 2026-12-13 (latest available: 2026-12-12). Skipping.",
+    "details": {
+      "inspectedCount": 4,
+      "windowStart": "2026-12-13",
+      "windowEnd": "2026-12-14",
+      "latestFoundDate": "2026-12-12"
+    }
+  },
+  {
+    "id": "log-1797074349429-k459n",
+    "timestamp": "2026-12-12T11:19:09.429Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's check-ins for 2026-12-14 or 2026-12-13 (same day or 1 day before)...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-12-13",
+      "windowEnd": "2026-12-14"
+    }
+  },
+  {
+    "id": "log-1797074349428-rbifs",
+    "timestamp": "2026-12-12T11:19:09.428Z",
+    "level": "info",
+    "step": "Agent Loop",
+    "message": "--- Checking latest Untappd check-in for @Albiwan on 2026-12-14 (tone: Vibrant) ---",
+    "details": {}
+  },
+  {
+    "id": "log-1797074345993-lrxer",
+    "timestamp": "2026-12-12T11:19:05.993Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797074213347-cyfu1",
+    "timestamp": "2026-12-12T11:16:53.347Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
     "id": "log-1796990906993-vrqxz",
     "timestamp": "2026-12-11T12:08:26.993Z",
     "level": "warn",
