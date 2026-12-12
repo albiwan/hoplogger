@@ -90,7 +90,15 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
     {
       num: 3,
       label: 'Post Bluesky',
-      desc: isBlueskyPublished ? 'Published to Bluesky' : hasBlueskyDraft ? 'Draft ready to post' : 'Needs Stage 2 draft',
+      desc: isBlueskyPublished
+        ? selectedCheckin?.blueskyPost?.hasImage
+          ? 'Published with photo'
+          : 'Published to Bluesky'
+        : hasBlueskyDraft
+        ? selectedCheckin?.photoUrl
+          ? 'Draft + photo ready'
+          : 'Draft ready to post'
+        : 'Needs Stage 2 draft',
       actionLabel: isPublishingStage ? 'Posting...' : isBlueskyPublished ? 'Re-post' : 'Run Stage 3',
       onAction: onRunStageBluesky,
       busy: isPublishingStage,
@@ -105,7 +113,11 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
         : !selectedCheckin.photoUrl
         ? 'No photo (will skip)'
         : isInstaPublished
-        ? 'Published to Instagram'
+        ? selectedCheckin.instagramPost?.verified
+          ? 'Published & verified'
+          : 'Published to Instagram'
+        : selectedCheckin.instagramPost?.status === 'failed'
+        ? 'Needs Graph API token'
         : hasInstaDraft
         ? 'Photo + caption ready'
         : 'Needs Stage 2 draft',

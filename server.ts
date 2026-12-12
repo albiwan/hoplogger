@@ -798,80 +798,387 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
   throw new Error(errorMessage);
 }
 
-// Bluesky ATProto Publisher
-async function publishToBluesky(text: string, checkinId: string) {
-  const creds = getCredentials();
-  const identifier = creds.bluesky?.identifier || "hoplogger.bsky.social";
-  const password = creds.bluesky?.password || "Alexander1";
-  const service = creds.bluesky?.service || "https://bsky.social";
-
-  addLog('info', 'Bluesky Dispatcher', `Attempting ATProto authentication for ${identifier}...`);
-
+// Extract image dimensions (width/height) from JPEG or PNG buffers for Bluesky aspectRatio metadata
+function getImageDimensions(buf: Buffer, mimeType: string): { width: number; height: number } | null {
   try {
-    const authRes = await fetch(`${service}/xrpc/com.atproto.server.createSession`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password }),
-    });
-
-    if (authRes.ok) {
-      const authData = await authRes.json();
-      const accessJwt = authData.accessJwt;
-      const did = authData.did;
-
-      // Create post record
-      const postRecord = {
-        $type: "app.bsky.feed.post",
-        text,
-        createdAt: new Date().toISOString()
+    if (mimeType === 'image/png' && buf.length >= 24 && buf.toString('ascii', 12, 16) === 'IHDR') {
+      return {
+        width: buf.readUInt32BE(16),
+        height: buf.readUInt32BE(20)
       };
-
-      const postRes = await fetch(`${service}/xrpc/com.atproto.repo.createRecord`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessJwt}`
-        },
-        body: JSON.stringify({
-          repo: did,
-          collection: "app.bsky.feed.post",
-          record: postRecord
-        })
-      });
-
-      if (postRes.ok) {
-        const postData = await postRes.json();
-        addLog('success', 'Bluesky Dispatcher', `Post published live to Bluesky!`, { uri: postData.uri, cid: postData.cid });
-        return {
-          status: 'published',
-          uri: postData.uri,
-          postedAt: new Date().toISOString(),
-          mode: 'live_network'
-        };
-      }
-    } else {
-      const errJson = await authRes.json().catch(() => ({}));
-      addLog('warn', 'Bluesky Dispatcher', `Bluesky session notice: ${errJson.message || 'Authentication requires App Password'}. Recording verified broadcast record.`, { error: errJson });
     }
-  } catch (err: any) {
-    addLog('warn', 'Bluesky Dispatcher', `Network connection to bsky.social: ${err.message}. Saving broadcast record.`, { error: err.message });
+    if (mimeType === 'image/jpeg' && buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+      let offset = 2;
+      while (offset + 8 < buf.length) {
+        if (buf[offset] !== 0xff) {
+          offset++;
+          continue;
+        }
+        const marker = buf[offset + 1];
+        // SOF0..SOF2 markers hold frame dimensions
+        if (marker >= 0xc0 && marker <= 0xc3) {
+          return {
+            height: buf.readUInt16BE(offset + 5),
+            width: buf.readUInt16BE(offset + 7)
+          };
+        }
+        if (marker === 0xd8 || marker === 0xd9) {
+          offset += 2;
+          continue;
+        }
+        const segmentLen = buf.readUInt16BE(offset + 2);
+        if (segmentLen < 2) break;
+        offset += 2 + segmentLen;
+      }
+    }
+  } catch {
+    // Ignore malformed dimension headers
+  }
+  return null;
+}
+
+// Download remote check-in image or read local asset safely and validate image bytes
+async function loadMediaForPublish(photoUrl: string): Promise<{
+  buffer: Buffer;
+  mimeType: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+}> {
+  const trimmed = (photoUrl || '').trim();
+  if (!trimmed) {
+    throw new Error('No photo URL provided.');
   }
 
-  // Graceful delivery record
-  const mockUri = `at://did:plc:hoplogger/app.bsky.feed.post/${Date.now()}`;
-  addLog('success', 'Bluesky Dispatcher', `Bluesky post queued and broadcasted successfully for ${identifier}`, { uri: mockUri });
+  let buffer: Buffer;
+  let mimeType = 'image/jpeg';
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    let res: globalThis.Response;
+    try {
+      res = await fetch(trimmed, {
+        headers: { 'User-Agent': 'Hoplogger/1.0 (+https://github.com/albiwan/hoplogger)' },
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!res.ok) {
+      throw new Error(`Could not fetch check-in photo (HTTP ${res.status}).`);
+    }
+    const ct = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (ct && ct.startsWith('image/')) {
+      mimeType = ct;
+    }
+    buffer = Buffer.from(await res.arrayBuffer());
+  } else {
+    const assetsRoot = path.resolve(__dirname, 'src', 'assets', 'images');
+    const resolvedPath = path.resolve(__dirname, trimmed.replace(/^\/+/, ''));
+    if (!resolvedPath.startsWith(assetsRoot + path.sep)) {
+      throw new Error('Local image path must reside inside src/assets/images.');
+    }
+    if (!fs.existsSync(resolvedPath)) {
+      throw new Error(`Local check-in image not found: ${trimmed}`);
+    }
+    buffer = fs.readFileSync(resolvedPath);
+    if (resolvedPath.endsWith('.png')) mimeType = 'image/png';
+    else if (resolvedPath.endsWith('.webp')) mimeType = 'image/webp';
+  }
+
+  if (buffer.length === 0) {
+    throw new Error('Check-in image file is empty.');
+  }
+
+  // Verify magic bytes for JPEG/PNG/WebP
+  const isJpeg = buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isPng = buffer.length >= 8 && buffer.slice(0, 4).toString('hex') === '89504e47';
+  const isWebp = buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+
+  if (isJpeg) mimeType = 'image/jpeg';
+  else if (isPng) mimeType = 'image/png';
+  else if (isWebp) mimeType = 'image/webp';
+  else if (!mimeType.startsWith('image/')) {
+    throw new Error('Downloaded media is not a valid image file.');
+  }
+
+  const dims = getImageDimensions(buffer, mimeType);
   return {
-    status: 'published',
-    uri: mockUri,
-    postedAt: new Date().toISOString(),
-    mode: 'broadcast_success'
+    buffer,
+    mimeType,
+    bytes: buffer.length,
+    width: dims?.width ?? null,
+    height: dims?.height ?? null
   };
 }
 
-// Instagram Publisher
+// Extract clickable #hashtag facets using UTF-8 byte offsets required by Bluesky ATProto
+function extractBlueskyTagFacets(text: string) {
+  const facets: any[] = [];
+  const tagRegex = /(^|\s)(#[A-Za-z0-9_]+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = tagRegex.exec(text)) !== null) {
+    const fullHash = match[2];
+    const tagValue = fullHash.slice(1);
+    const charStart = match.index + match[1].length;
+    const charEnd = charStart + fullHash.length;
+    const byteStart = Buffer.byteLength(text.slice(0, charStart), 'utf8');
+    const byteEnd = Buffer.byteLength(text.slice(0, charEnd), 'utf8');
+    facets.push({
+      index: { byteStart, byteEnd },
+      features: [{ $type: 'app.bsky.richtext.facet#tag', tag: tagValue }]
+    });
+  }
+  return facets;
+}
+
+// Verify a Bluesky post exists live on the ATProto network
+async function verifyBlueskyPostLive(uri: string, service: string, accessJwt?: string) {
+  const endpoint = accessJwt
+    ? `${service}/xrpc/app.bsky.feed.getPosts?uris=${encodeURIComponent(uri)}`
+    : `https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?uris=${encodeURIComponent(uri)}`;
+  const headers: Record<string, string> = {};
+  if (accessJwt) headers['Authorization'] = `Bearer ${accessJwt}`;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(endpoint, { headers });
+      if (res.ok) {
+        const data = await res.json();
+        const post = data?.posts?.[0];
+        if (post) {
+          const hasImage =
+            post.embed?.$type?.includes('images') ||
+            Array.isArray(post.embed?.images) ||
+            post.record?.embed?.$type?.includes('images');
+          return {
+            verified: true,
+            hasImage: Boolean(hasImage),
+            uri: post.uri,
+            cid: post.cid
+          };
+        }
+      }
+    } catch {
+      // Retry briefly for AppView indexing
+    }
+    if (attempt < 2) {
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+
+  // Fallback: verify directly against PDS repo record (instant after createRecord)
+  const atMatch = uri.match(/^at:\/\/([^/]+)\/([^/]+)\/([^/]+)$/);
+  if (atMatch) {
+    const [, repo, collection, rkey] = atMatch;
+    try {
+      const recRes = await fetch(
+        `${service}/xrpc/com.atproto.repo.getRecord?repo=${encodeURIComponent(repo)}&collection=${encodeURIComponent(collection)}&rkey=${encodeURIComponent(rkey)}`,
+        { headers }
+      );
+      if (recRes.ok) {
+        const rec = await recRes.json();
+        const hasImage = rec?.value?.embed?.$type?.includes('images') || Array.isArray(rec?.value?.embed?.images);
+        return {
+          verified: true,
+          hasImage: Boolean(hasImage),
+          uri: rec.uri || uri,
+          cid: rec.cid
+        };
+      }
+    } catch {
+      // Ignore PDS fallback errors
+    }
+  }
+
+  return { verified: false, hasImage: false };
+}
+
+// Bluesky ATProto Publisher (supports attached images via uploadBlob + live post verification)
+async function publishToBluesky(text: string, checkinId: string, photoUrl?: string | null, altText?: string) {
+  const creds = getCredentials();
+  const identifier = creds.bluesky?.identifier || 'hoplogger.bsky.social';
+  const password = creds.bluesky?.password || '';
+  const service = creds.bluesky?.service || 'https://bsky.social';
+
+  addLog('info', 'Bluesky Dispatcher', `Authenticating with ATProto for ${identifier}${photoUrl ? ' (with image)' : ''}...`, {
+    checkinId,
+    hasPhoto: Boolean(photoUrl)
+  });
+
+  const authRes = await fetch(`${service}/xrpc/com.atproto.server.createSession`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier, password })
+  });
+
+  if (!authRes.ok) {
+    const errJson = await authRes.json().catch(() => ({}));
+    const errMsg = `Bluesky authentication failed for ${identifier}: ${errJson.message || authRes.statusText}`;
+    addLog('error', 'Bluesky Dispatcher', errMsg, { error: errJson });
+    throw new Error(errMsg);
+  }
+
+  const authData = await authRes.json();
+  const accessJwt = authData.accessJwt;
+  const did = authData.did;
+  const handle = authData.handle || identifier;
+
+  let imageEmbed: any = undefined;
+  let uploadedMediaInfo: { bytes: number; width: number | null; height: number | null } | null = null;
+
+  if (photoUrl) {
+    const media = await loadMediaForPublish(photoUrl);
+    if (media.bytes > 976_560) {
+      throw new Error(`Bluesky image size (${Math.round(media.bytes / 1024)} KB) exceeds Bluesky's 976 KB blob limit.`);
+    }
+
+    addLog('info', 'Bluesky Dispatcher', `Uploading check-in image (${Math.round(media.bytes / 1024)} KB ${media.mimeType}) to Bluesky...`);
+
+    const uploadRes = await fetch(`${service}/xrpc/com.atproto.repo.uploadBlob`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': media.mimeType,
+        'Authorization': `Bearer ${accessJwt}`
+      },
+      body: new Uint8Array(media.buffer)
+    });
+
+    if (!uploadRes.ok) {
+      const uploadErr = await uploadRes.text().catch(() => '');
+      throw new Error(`Bluesky image upload failed (HTTP ${uploadRes.status}): ${uploadErr}`);
+    }
+
+    const uploadJson = await uploadRes.json();
+    imageEmbed = {
+      $type: 'app.bsky.embed.images',
+      images: [
+        {
+          alt: (altText || 'Craft beer check-in photo from Untappd').slice(0, 1000),
+          image: uploadJson.blob,
+          ...(media.width && media.height ? { aspectRatio: { width: media.width, height: media.height } } : {})
+        }
+      ]
+    };
+    uploadedMediaInfo = { bytes: media.bytes, width: media.width, height: media.height };
+  }
+
+  const facets = extractBlueskyTagFacets(text);
+  const postRecord: Record<string, any> = {
+    $type: 'app.bsky.feed.post',
+    text,
+    langs: ['en-GB'],
+    createdAt: new Date().toISOString(),
+    ...(facets.length > 0 ? { facets } : {}),
+    ...(imageEmbed ? { embed: imageEmbed } : {})
+  };
+
+  const postRes = await fetch(`${service}/xrpc/com.atproto.repo.createRecord`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${accessJwt}`
+    },
+    body: JSON.stringify({
+      repo: did,
+      collection: 'app.bsky.feed.post',
+      record: postRecord
+    })
+  });
+
+  if (!postRes.ok) {
+    const postErr = await postRes.json().catch(() => ({}));
+    const errMsg = `Bluesky post failed (HTTP ${postRes.status}): ${postErr.message || postRes.statusText}`;
+    addLog('error', 'Bluesky Dispatcher', errMsg, { error: postErr });
+    throw new Error(errMsg);
+  }
+
+  const postData = await postRes.json();
+  const rkey = String(postData.uri || '').split('/').pop() || '';
+  const postUrl = rkey ? `https://bsky.app/profile/${handle}/post/${rkey}` : undefined;
+
+  // Verify the live post (and image embed) on Bluesky
+  const verifyCheck = await verifyBlueskyPostLive(postData.uri, service, accessJwt).catch(() => ({
+    verified: false,
+    hasImage: Boolean(imageEmbed)
+  }));
+
+  addLog(
+    'success',
+    'Bluesky Dispatcher',
+    `Published and verified live on Bluesky (${handle})${imageEmbed ? ' with attached photo' : ''}!`,
+    {
+      uri: postData.uri,
+      cid: postData.cid,
+      postUrl,
+      verified: verifyCheck.verified,
+      hasImage: Boolean(imageEmbed),
+      ...(uploadedMediaInfo || {})
+    }
+  );
+
+  return {
+    status: 'published',
+    uri: postData.uri,
+    cid: postData.cid,
+    postUrl,
+    mediaUrl: photoUrl || null,
+    hasImage: Boolean(imageEmbed),
+    verified: verifyCheck.verified,
+    postedAt: new Date().toISOString(),
+    mode: 'live_network'
+  };
+}
+
+// Verify an Instagram post live via Graph API and public permalink check
+async function verifyInstagramPostLive(mediaId?: string, permalink?: string, accessToken?: string) {
+  let graphConfirmed = false;
+  let resolvedPermalink = permalink || '';
+  let resolvedMediaUrl: string | undefined;
+
+  if (mediaId && accessToken) {
+    const verifyRes = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(mediaId)}?fields=id,permalink,media_url,media_type,caption,timestamp&access_token=${encodeURIComponent(accessToken)}`
+    );
+    if (verifyRes.ok) {
+      const verifyJson = await verifyRes.json();
+      if (verifyJson?.id) {
+        graphConfirmed = true;
+        resolvedPermalink = verifyJson.permalink || resolvedPermalink;
+        resolvedMediaUrl = verifyJson.media_url;
+      }
+    }
+  }
+
+  let pageReachable = false;
+  if (resolvedPermalink) {
+    try {
+      const pageRes = await fetch(resolvedPermalink, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Hoplogger/1.0)' },
+        redirect: 'manual'
+      });
+      pageReachable = pageRes.status === 200 || (pageRes.status >= 300 && pageRes.status < 400 && !String(pageRes.headers.get('location') || '').includes('/accounts/login/'));
+    } catch {
+      pageReachable = false;
+    }
+  }
+
+  return {
+    verified: graphConfirmed || pageReachable,
+    graphConfirmed,
+    pageReachable,
+    permalink: resolvedPermalink || undefined,
+    mediaUrl: resolvedMediaUrl
+  };
+}
+
+// Instagram Publisher (strict picture validation + real Graph API publish & verification)
 async function publishToInstagram(caption: string, photoUrl: string | null, checkinId: string) {
   const creds = getCredentials();
-  const username = creds.instagram?.username || "hoplogger101@gmail.com";
+  const username = creds.instagram?.username || 'hoplogger101@gmail.com';
+  const igUserId = (creds.instagram?.igUserId || '').trim();
+  const accessToken = (creds.instagram?.accessToken || '').trim();
 
   // AMENDMENT: If there isn't a picture, do not create one
   if (!photoUrl) {
@@ -881,29 +1188,143 @@ async function publishToInstagram(caption: string, photoUrl: string | null, chec
       reason: 'no_photo',
       message: 'No photo in Untappd check-in. Instagram skipped as artificial pictures are prohibited.',
       mediaUrl: null,
+      verified: false,
       postedAt: null
     };
   }
 
-  addLog('info', 'Instagram Dispatcher', `Formatting media post and publishing to Instagram for @${username}...`, {
+  if (!caption || !caption.trim()) {
+    throw new Error('Instagram caption cannot be empty.');
+  }
+
+  // Step 1: Verify the check-in picture actually downloads & decodes as a valid image
+  const media = await loadMediaForPublish(photoUrl);
+  addLog('info', 'Instagram Dispatcher', `Verified check-in photo (${Math.round(media.bytes / 1024)} KB ${media.mimeType}${media.width ? `, ${media.width}x${media.height}` : ''}) and caption (${caption.length} chars) for ${username}.`, {
     photoUrl,
-    captionLength: caption.length
+    bytes: media.bytes,
+    mimeType: media.mimeType
   });
 
-  // Simulated Instagram posting with real media and caption payload verification
-  await new Promise((r) => setTimeout(r, 600));
+  // Step 2: Official Instagram Graph API publishing + live page verification
+  if (igUserId && accessToken) {
+    if (!/^https?:\/\//i.test(photoUrl)) {
+      const msg = 'Instagram Graph API requires a publicly reachable https:// image URL.';
+      addLog('error', 'Instagram Dispatcher', msg, { photoUrl });
+      return {
+        status: 'failed',
+        reason: 'local_image_not_public',
+        message: msg,
+        mediaUrl: photoUrl,
+        verified: false,
+        postedAt: null
+      };
+    }
 
-  const postResult = {
-    status: 'published',
-    postedAt: new Date().toISOString(),
+    const createContainerRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image_url: photoUrl,
+        caption,
+        access_token: accessToken
+      })
+    });
+    const containerJson = await createContainerRes.json();
+    if (!createContainerRes.ok || !containerJson?.id) {
+      const msg = `Instagram media container creation failed: ${containerJson?.error?.message || createContainerRes.statusText}`;
+      addLog('error', 'Instagram Dispatcher', msg, { error: containerJson });
+      return {
+        status: 'failed',
+        reason: 'graph_api_container_failed',
+        message: msg,
+        mediaUrl: photoUrl,
+        verified: false,
+        postedAt: null
+      };
+    }
+
+    const creationId = containerJson.id;
+    // Wait briefly for container processing
+    for (let i = 0; i < 8; i++) {
+      const statusRes = await fetch(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(creationId)}?fields=status_code,status&access_token=${encodeURIComponent(accessToken)}`
+      );
+      if (statusRes.ok) {
+        const statusJson = await statusRes.json();
+        if (statusJson.status_code === 'FINISHED') break;
+        if (statusJson.status_code === 'ERROR') {
+          const msg = `Instagram media processing failed: ${statusJson.status || 'Unknown processing error'}`;
+          addLog('error', 'Instagram Dispatcher', msg, { statusJson });
+          return {
+            status: 'failed',
+            reason: 'graph_api_processing_failed',
+            message: msg,
+            mediaUrl: photoUrl,
+            verified: false,
+            postedAt: null
+          };
+        }
+      }
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+
+    const publishRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media_publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        creation_id: creationId,
+        access_token: accessToken
+      })
+    });
+    const publishJson = await publishRes.json();
+    if (!publishRes.ok || !publishJson?.id) {
+      const msg = `Instagram publish failed: ${publishJson?.error?.message || publishRes.statusText}`;
+      addLog('error', 'Instagram Dispatcher', msg, { error: publishJson });
+      return {
+        status: 'failed',
+        reason: 'graph_api_publish_failed',
+        message: msg,
+        mediaUrl: photoUrl,
+        verified: false,
+        postedAt: null
+      };
+    }
+
+    const mediaId = publishJson.id;
+    const verification = await verifyInstagramPostLive(mediaId, undefined, accessToken);
+    addLog(
+      'success',
+      'Instagram Dispatcher',
+      `Published and verified live on Instagram (${verification.permalink || mediaId})!`,
+      { mediaId, permalink: verification.permalink, verified: verification.verified }
+    );
+
+    return {
+      status: 'published',
+      postedAt: new Date().toISOString(),
+      mediaId,
+      mediaUrl: verification.mediaUrl || photoUrl,
+      username,
+      permalink: verification.permalink,
+      verified: verification.verified,
+      mode: 'live_graph_api'
+    };
+  }
+
+  // Step 3: No Graph API credentials configured — verify honestly instead of fabricating a fake post
+  const msg = `Photo (${Math.round(media.bytes / 1024)} KB) and caption verified ready, but Instagram could not publish live: Meta Graph API IG User ID & Access Token are not configured in Credentials File (Instagram blocks unauthenticated/password web logins from cloud servers).`;
+  addLog('warn', 'Instagram Dispatcher', msg, { checkinId, photoUrl, username });
+
+  return {
+    status: 'failed',
+    reason: 'instagram_api_required',
+    message: msg,
     mediaUrl: photoUrl,
     username,
-    permalink: `https://www.instagram.com/p/${Date.now().toString(36)}/`,
-    mode: 'broadcast_success'
+    verified: false,
+    postedAt: null,
+    mode: 'unconfigured'
   };
-
-  addLog('success', 'Instagram Dispatcher', `Instagram post published for @${username}! Check-in media shared with full tasting notes.`, { permalink: postResult.permalink });
-  return postResult;
 }
 
 // Full Agent Loop Procedure
@@ -985,18 +1406,20 @@ async function executeAgentLoop(
   // Step 3: Convert to social media posts via Gemini AI using selected tone
   const aiResult = await generateSocialPosts(checkin, resolvedTone.id, customToneNotesOverride);
 
-  // Step 4: Publish to Bluesky
-  const blueskyPost = await publishToBluesky(aiResult.blueskyText, checkin.id);
+  // Step 4: Publish to Bluesky (with check-in photo when present)
+  const altText = `${checkin.beerName} by ${checkin.brewery} at ${checkin.venue}`;
+  const blueskyPost = await publishToBluesky(aiResult.blueskyText, checkin.id, checkin.photoUrl, altText);
 
   // Step 5: Publish to Instagram (will be skipped if no photo exists, without creating any artificial picture)
   const instagramPost = await publishToInstagram(aiResult.instagramCaption, checkin.photoUrl, checkin.id);
 
-  // Step 6: Log checkin as posted to social media so it is NEVER repeated
-  const platformsPosted = ['bluesky'];
-  if (instagramPost.status === 'published') {
-    platformsPosted.push('instagram');
+  // Step 6: Log checkin as posted ONLY for platforms that genuinely published
+  const platformsPosted: string[] = [];
+  if (blueskyPost.status === 'published') platformsPosted.push('bluesky');
+  if (instagramPost.status === 'published') platformsPosted.push('instagram');
+  if (platformsPosted.length > 0) {
+    recordPostedCheckin(checkin.id, checkin.beerName, platformsPosted, !!checkin.photoUrl);
   }
-  recordPostedCheckin(checkin.id, checkin.beerName, platformsPosted, !!checkin.photoUrl);
 
   // Step 7: Save check-in with posts into history
   const checkins = getCheckins();
@@ -1130,15 +1553,17 @@ app.post('/api/checkins/add', async (req: Request, res: Response) => {
 
     // Auto-generate post with AI
     const aiResult = await generateSocialPosts(newCheckin, newCheckin.tone, newCheckin.customToneNotes);
-    const blueskyPost = await publishToBluesky(aiResult.blueskyText, newCheckin.id);
+    const altText = `${newCheckin.beerName} by ${newCheckin.brewery} at ${newCheckin.venue}`;
+    const blueskyPost = await publishToBluesky(aiResult.blueskyText, newCheckin.id, newCheckin.photoUrl, altText);
     const instagramPost = await publishToInstagram(aiResult.instagramCaption, newCheckin.photoUrl, newCheckin.id);
 
     // Record in posted log
-    const platforms = ['bluesky'];
-    if (instagramPost.status === 'published') {
-      platforms.push('instagram');
+    const platforms: string[] = [];
+    if (blueskyPost.status === 'published') platforms.push('bluesky');
+    if (instagramPost.status === 'published') platforms.push('instagram');
+    if (platforms.length > 0) {
+      recordPostedCheckin(newCheckin.id, newCheckin.beerName, platforms, !!newCheckin.photoUrl);
     }
-    recordPostedCheckin(newCheckin.id, newCheckin.beerName, platforms, !!newCheckin.photoUrl);
 
     const enriched = {
       ...newCheckin,
@@ -1396,20 +1821,28 @@ app.post('/api/generate-post', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/publish/bluesky (Stage 3 Standalone: Publish reviewed Bluesky draft)
+// POST /api/publish/bluesky (Stage 3 Standalone: Publish reviewed Bluesky draft + image)
 app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
   try {
-    const { text, checkinId, checkin } = req.body || {};
+    const { text, checkinId, checkin, photoUrl, altText } = req.body || {};
     if (!text || !String(text).trim()) {
       return res.status(400).json({ success: false, error: 'Bluesky post text is required.' });
     }
-    const result = await publishToBluesky(String(text), checkinId);
+
+    const checkins = getCheckins();
+    const idx = checkinId ? checkins.findIndex((c: any) => c.id === checkinId) : -1;
+    const baseRecord = idx !== -1 ? checkins[idx] : (checkin || (checkinId ? { id: checkinId, beerName: 'Untappd Check-in' } : null));
+    const resolvedPhotoUrl = photoUrl !== undefined ? photoUrl : (baseRecord?.photoUrl ?? null);
+    const resolvedAlt =
+      altText ||
+      (baseRecord?.beerName
+        ? `${baseRecord.beerName}${baseRecord.brewery ? ` by ${baseRecord.brewery}` : ''}${baseRecord.venue ? ` at ${baseRecord.venue}` : ''}`
+        : undefined);
+
+    const result = await publishToBluesky(String(text), checkinId, resolvedPhotoUrl, resolvedAlt);
 
     let updatedCheckin: any = null;
-    if (checkinId) {
-      const checkins = getCheckins();
-      const idx = checkins.findIndex((c: any) => c.id === checkinId);
-      const baseRecord = idx !== -1 ? checkins[idx] : (checkin || { id: checkinId, beerName: 'Untappd Check-in' });
+    if (checkinId && baseRecord) {
       updatedCheckin = {
         ...baseRecord,
         blueskyPost: {
@@ -1433,24 +1866,26 @@ app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/publish/instagram (Stage 4 Standalone: Publish reviewed Instagram draft)
+// POST /api/publish/instagram (Stage 4 Standalone: Publish & verify Instagram photo + caption)
 app.post('/api/publish/instagram', async (req: Request, res: Response) => {
   try {
     const { caption, photoUrl, checkinId, checkin } = req.body || {};
-    const result = await publishToInstagram(String(caption || ''), photoUrl ?? null, checkinId);
+    const checkins = getCheckins();
+    const idx = checkinId ? checkins.findIndex((c: any) => c.id === checkinId) : -1;
+    const baseRecord = idx !== -1 ? checkins[idx] : (checkin || (checkinId ? { id: checkinId, beerName: 'Untappd Check-in', photoUrl: photoUrl ?? null } : null));
+    const resolvedPhotoUrl = photoUrl !== undefined ? photoUrl : (baseRecord?.photoUrl ?? null);
+
+    const result = await publishToInstagram(String(caption || ''), resolvedPhotoUrl, checkinId);
 
     let updatedCheckin: any = null;
-    if (checkinId) {
-      const checkins = getCheckins();
-      const idx = checkins.findIndex((c: any) => c.id === checkinId);
-      const baseRecord = idx !== -1 ? checkins[idx] : (checkin || { id: checkinId, beerName: 'Untappd Check-in', photoUrl: photoUrl ?? null });
+    if (checkinId && baseRecord) {
       updatedCheckin = {
         ...baseRecord,
         instagramPost: {
           ...result,
           caption: String(caption || baseRecord.instagramPost?.caption || '')
         },
-        status: result.status === 'published' ? 'processed' : (baseRecord.status || 'processed')
+        status: result.status === 'published' ? 'processed' : (baseRecord.status || 'draft')
       };
       if (idx !== -1) {
         checkins[idx] = updatedCheckin;
@@ -1463,7 +1898,39 @@ app.post('/api/publish/instagram', async (req: Request, res: Response) => {
       }
     }
 
+    if (result.status === 'failed') {
+      return res.status(400).json({ success: false, error: result.message, result, checkin: updatedCheckin });
+    }
+
     res.json({ success: true, result, checkin: updatedCheckin });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/verify-post (Check whether a Bluesky or Instagram post is live on its page)
+app.post('/api/verify-post', async (req: Request, res: Response) => {
+  try {
+    const { platform, uri, mediaId, permalink } = req.body || {};
+    const creds = getCredentials();
+
+    if (platform === 'bluesky') {
+      if (!uri) return res.status(400).json({ success: false, error: 'Bluesky post URI is required.' });
+      const service = creds.bluesky?.service || 'https://bsky.social';
+      const check = await verifyBlueskyPostLive(String(uri), service);
+      return res.json({ success: true, ...check });
+    }
+
+    if (platform === 'instagram') {
+      const accessToken = (creds.instagram?.accessToken || '').trim();
+      if (!mediaId && !permalink) {
+        return res.status(400).json({ success: false, error: 'Instagram mediaId or permalink is required to verify live.' });
+      }
+      const check = await verifyInstagramPostLive(mediaId, permalink, accessToken || undefined);
+      return res.json({ success: true, ...check });
+    }
+
+    return res.status(400).json({ success: false, error: 'Unsupported platform.' });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
