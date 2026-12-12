@@ -250,7 +250,46 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1">
+                  Instagram Business / Creator User ID (Graph API)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 1784140..."
+                  value={formData.instagram.igUserId || ''}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      instagram: { ...formData.instagram, igUserId: e.target.value }
+                    })
+                  }
+                  className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-pink-400 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1">
+                  Meta Graph API Access Token
+                </label>
+                <input
+                  type="password"
+                  placeholder="Required for live Instagram publishing & verification"
+                  value={formData.instagram.accessToken || ''}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      instagram: { ...formData.instagram, accessToken: e.target.value }
+                    })
+                  }
+                  className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-pink-400 font-mono"
+                />
+              </div>
             </div>
+            <p className="text-[11px] text-stone-400">
+              Live automated Instagram posting and post verification use the official Meta Graph API (Business/Creator account linked to a Facebook Page).
+            </p>
           </div>
 
           {/* Section 4: Polling Interval Settings */}

@@ -1,1 +1,36 @@
-[]
+[
+  {
+    "id": "1620601602",
+    "beerName": "Fuzzy Logic",
+    "brewery": "Bracket Brewing",
+    "style": "IPA - New England / Hazy",
+    "abv": "6%",
+    "rating": 3.75,
+    "venue": "Stacks",
+    "comment": "First time tasting Bracket, very decent for a 6% IPA. Strong peach flavour offset by the Krush and Motueka.",
+    "photoUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_10/9bc889319dea14ef058e5f37e9b747ff_c_1620601602_raw.jpg",
+    "checkinDate": "2026-12-10T17:29:51.000Z",
+    "userHandle": "Albiwan",
+    "userDisplayName": "Owen",
+    "badges": [
+      "Down Under (Level 2)"
+    ],
+    "untappdUrl": "https://untappd.com/user/Albiwan/checkin/1620601602",
+    "source": "live_web",
+    "status": "draft",
+    "alreadyPosted": false,
+    "tone": "funny",
+    "customToneNotes": "",
+    "hookTitle": "Peachy logic at Stacks",
+    "tastingSummary": "My first Bracket Brewing pint was a very decent 6% IPA, with a strong peach flavour nicely offset by Krush and Motueka.",
+    "blueskyPost": {
+      "status": "draft",
+      "text": "My first Bracket Brewing pint at Stacks and Fuzzy Logic is a peachy little number. Strong peach flavour offset by Krush and Motueka—very decent for a 6% IPA. Giving it 3.75/5; the logic might be fuzzy, but my palate isn't. #CraftBeer #Untappd #Hoplogger"
+    },
+    "instagramPost": {
+      "status": "draft",
+      "caption": "My logic might be fuzzy after a few, but my palate is bang on. Popped into Stacks for my first ever Bracket Brewing pint and went straight for Fuzzy Logic. For a 6% IPA, it's very decent—packed with a strong peach flavour that's nicely offset by the Krush and Motueka hops. Solid 3.75/5 from me, and definitely a brewery I'll be revisiting. What's your go-to hazy IPA at the moment? #CraftBeer #UKCraftBeer #HazyIPA #NewEnglandIPA #BracketBrewing #FuzzyLogic #Untappd #Hoplogger",
+      "mediaUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_10/9bc889319dea14ef058e5f37e9b747ff_c_1620601602_raw.jpg"
+    }
+  }
+]

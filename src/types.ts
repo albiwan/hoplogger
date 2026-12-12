@@ -16,6 +16,8 @@ export interface BlueskyCredentials {
 export interface InstagramCredentials {
   username: string;
   password?: string;
+  igUserId?: string;
+  accessToken?: string;
   enabled?: boolean;
 }
 
@@ -29,7 +31,7 @@ export type PostTone =
 
 export const POST_TONES: { id: PostTone; label: string; description: string }[] = [
   { id: 'vibrant', label: 'Vibrant', description: 'Upbeat, energetic, rich sensory descriptions' },
-  { id: 'funny', label: 'Funny', description: 'Cheeky pub humor, clever wit, playful punchlines' },
+  { id: 'funny', label: 'Funny', description: 'Cheeky pub humour, clever wit, playful punchlines' },
   { id: 'informative', label: 'Informative', description: 'Clear tasting notes, style context, ABV & venue details' },
   { id: 'casual', label: 'Casual', description: 'Relaxed, conversational friend-at-the-pub voice' },
   { id: 'connoisseur', label: 'Connoisseur', description: 'Refined aroma, palate, mouthfeel, and finish review' },
@@ -61,7 +63,13 @@ export interface BlueskyPostData {
   status: 'published' | 'queued' | 'draft' | 'failed';
   postedAt?: string;
   uri?: string;
+  cid?: string;
+  postUrl?: string;
+  mediaUrl?: string | null;
+  hasImage?: boolean;
+  verified?: boolean;
   mode?: string;
+  message?: string;
 }
 
 export interface InstagramPostData {
@@ -69,7 +77,9 @@ export interface InstagramPostData {
   status: 'published' | 'queued' | 'draft' | 'failed' | 'skipped';
   postedAt?: string | null;
   mediaUrl?: string | null;
+  mediaId?: string;
   permalink?: string;
+  verified?: boolean;
   mode?: string;
   reason?: string;
   message?: string;

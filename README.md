@@ -68,6 +68,8 @@ Hoplogger stores account credentials in a separate, isolated JSON file as specif
   "instagram": {
     "username": "hoplogger101@gmail.com",
     "password": "<YOUR_INSTAGRAM_PASSWORD>",
+    "igUserId": "<OPTIONAL_INSTAGRAM_BUSINESS_USER_ID>",
+    "accessToken": "<OPTIONAL_META_GRAPH_API_ACCESS_TOKEN>",
     "enabled": true
   },
   "content": {
@@ -88,6 +90,8 @@ You can update credentials in two ways:
 2. **Via File**: Edit `data/credentials.json` directly. The server automatically re-reads the configuration and restarts the polling timer.
 
 > **Note on Bluesky Authentication**: If your Bluesky account has 2FA enabled or restricts direct password sign-in, create an **App Password** at [bsky.app/settings/app-passwords](https://bsky.app/settings/app-passwords) and enter it in `data/credentials.json`.
+>
+> **Note on Instagram Publishing & Verification**: Automated Instagram image publishing and live page verification require a **Business or Creator** Instagram account linked to a Facebook Page, plus `igUserId` and a Meta Graph API `accessToken` entered in `data/credentials.json` (or the **Credentials File** modal). Standard username/password web logins are blocked by Instagram on automated cloud servers.
 
 ---
 
@@ -105,8 +109,8 @@ Hoplogger includes an automated polling engine and agent pipeline (`server.ts`) 
 - **Individual Pipeline Stages (Step-by-Step Testing)**: Each step of the loop can be triggered independently from the dashboard or API:
   1. **Stage 1 — Pull Untappd (`POST /api/agent/stage/scrape`)**: Fetches and lists live Untappd check-ins for `@Albiwan` found within your selected date range (`today` back to `checkFromDate`, or today & yesterday by default) with real beer styles, ABVs, ratings, and photos.
   2. **Stage 2 — Generate & Review Drafts (`POST /api/generate-post`)**: Generates British English, first-person Bluesky and Instagram copy ("I" / "my") in your selected tone and saves them as editable drafts (`draft`) without publishing yet, so you can review and tweak text before posting.
-  3. **Stage 3 — Post to Bluesky (`POST /api/publish/bluesky`)**: Broadcasts the reviewed Bluesky text and records it in `data/posted_checkins.json`.
-  4. **Stage 4 — Post to Instagram (`POST /api/publish/instagram`)**: Broadcasts the reviewed Instagram caption and authentic check-in photo (or cleanly skips if no photo exists).
+  3. **Stage 3 — Post to Bluesky (`POST /api/publish/bluesky`)**: Uploads the authentic check-in image via ATProto (`com.atproto.repo.uploadBlob`, up to 976 KB) and embeds it alongside the reviewed post and hashtag facets, verifies the live post via `app.bsky.feed.getPosts`, and records it in `data/posted_checkins.json`.
+  4. **Stage 4 — Post to Instagram (`POST /api/publish/instagram`)**: Validates the check-in image bytes (cleanly skipping if no photo exists), publishes the media container and caption via the Meta Graph API when `igUserId` and `accessToken` are configured, and verifies the live post permalink (`POST /api/verify-post`).
 
 You can run any stage individually or trigger the full automated loop via **Run Full Loop** or `POST /api/agent/run`.
 

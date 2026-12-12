@@ -387,7 +387,7 @@ export default function App() {
     }
   };
 
-  // Stage 3 Standalone: Publish reviewed Bluesky draft
+  // Stage 3 Standalone: Publish reviewed Bluesky draft (including attached check-in image)
   const handlePublishBluesky = async (text: string, checkinId: string) => {
     setIsPublishing(true);
     try {
@@ -399,12 +399,21 @@ export default function App() {
       const res = await fetch('/api/publish/bluesky', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, checkinId, checkin: sourceCheckin }),
+        body: JSON.stringify({
+          text,
+          checkinId,
+          photoUrl: sourceCheckin?.photoUrl ?? null,
+          checkin: sourceCheckin
+        }),
       });
       const data = await res.json();
 
       if (res.ok && data.success) {
-        showToast('Stage 3: Published reviewed post to Bluesky!');
+        const hasImg = Boolean(data.result?.hasImage);
+        const isVerified = Boolean(data.result?.verified);
+        showToast(
+          `Stage 3: Published to Bluesky${hasImg ? ' with photo' : ''}${isVerified ? ' (verified live)' : ''}!`
+        );
         const applyBlueskyPublish = (c: Checkin): Checkin =>
           c.id !== checkinId
             ? c
@@ -417,6 +426,12 @@ export default function App() {
                   status: 'published',
                   postedAt: data.result?.postedAt || new Date().toISOString(),
                   uri: data.result?.uri,
+                  cid: data.result?.cid,
+                  postUrl: data.result?.postUrl,
+                  mediaUrl: data.result?.mediaUrl ?? c.photoUrl ?? null,
+                  hasImage: hasImg,
+                  verified: isVerified,
+                  mode: data.result?.mode,
                 },
               };
 
@@ -433,7 +448,7 @@ export default function App() {
     }
   };
 
-  // Stage 4 Standalone: Publish reviewed Instagram draft
+  // Stage 4 Standalone: Publish & verify reviewed Instagram draft
   const handlePublishInstagram = async (caption: string, photoUrl: string | null, checkinId: string) => {
     setIsPublishing(true);
     try {
@@ -449,38 +464,81 @@ export default function App() {
       });
       const data = await res.json();
 
+      const applyInstaResult = (c: Checkin): Checkin =>
+        c.id !== checkinId
+          ? c
+          : {
+              ...c,
+              alreadyPosted: data.result?.status === 'published' ? true : c.alreadyPosted,
+              instagramPost: {
+                ...(c.instagramPost || { caption }),
+                caption,
+                status: data.result?.status || (res.ok ? 'published' : 'failed'),
+                postedAt: data.result?.postedAt || null,
+                mediaUrl: data.result?.mediaUrl ?? photoUrl,
+                mediaId: data.result?.mediaId,
+                permalink: data.result?.permalink,
+                verified: Boolean(data.result?.verified),
+                reason: data.result?.reason,
+                message: data.result?.message || data.error,
+                mode: data.result?.mode,
+              },
+            };
+
+      setSelectedCheckin((prev) => (prev ? applyInstaResult(prev) : prev));
+      setPulledCheckins((prev) => prev.map(applyInstaResult));
+
       if (res.ok && data.success) {
         if (data.result?.status === 'skipped') {
           showToast('Stage 4: Instagram skipped (no photo in Untappd check-in).', 'info');
         } else {
-          showToast('Stage 4: Published reviewed post to Instagram!');
+          showToast(
+            `Stage 4: Published to Instagram${data.result?.verified ? ' and verified live!' : '!'}`
+          );
         }
-        const applyInstaPublish = (c: Checkin): Checkin =>
-          c.id !== checkinId
-            ? c
-            : {
-                ...c,
-                alreadyPosted: data.result?.status === 'published' ? true : c.alreadyPosted,
-                instagramPost: {
-                  ...(c.instagramPost || { caption }),
-                  caption,
-                  status: data.result?.status || 'published',
-                  postedAt: data.result?.postedAt || null,
-                  mediaUrl: photoUrl,
-                  permalink: data.result?.permalink,
-                },
-              };
-
-        setSelectedCheckin((prev) => (prev ? applyInstaPublish(prev) : prev));
-        setPulledCheckins((prev) => prev.map(applyInstaPublish));
         await fetchData();
       } else {
-        showToast(`Instagram publish failed: ${data.error || 'Unknown error'}`, 'error');
+        showToast(data.error || 'Instagram publish could not be completed.', 'error');
+        await fetchData();
       }
     } catch (err: any) {
       showToast(`Instagram publish error: ${err.message}`, 'error');
     } finally {
       setIsPublishing(false);
+    }
+  };
+
+  // Verify live post presence on Bluesky or Instagram page
+  const handleVerifyPost = async (checkin: Checkin, platform: 'bluesky' | 'instagram') => {
+    try {
+      const payload =
+        platform === 'bluesky'
+          ? { platform, uri: checkin.blueskyPost?.uri }
+          : {
+              platform,
+              mediaId: checkin.instagramPost?.mediaId,
+              permalink: checkin.instagramPost?.permalink,
+            };
+      const res = await fetch('/api/verify-post', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.verified) {
+        showToast(
+          platform === 'bluesky'
+            ? `Verified live on Bluesky${data.hasImage ? ' (image confirmed)' : ''}!`
+            : 'Verified live on Instagram!'
+        );
+      } else {
+        showToast(
+          data.error || `Could not confirm post live on ${platform === 'bluesky' ? 'Bluesky' : 'Instagram'}.`,
+          'info'
+        );
+      }
+    } catch (err: any) {
+      showToast(`Live check failed: ${err.message}`, 'error');
     }
   };
 
@@ -651,6 +709,7 @@ export default function App() {
               onUpdateDraftText={handleUpdateDraftText}
               onPublishBluesky={handlePublishBluesky}
               onPublishInstagram={handlePublishInstagram}
+              onVerifyPost={handleVerifyPost}
               isGenerating={isGenerating}
               isPublishing={isPublishing}
             />
