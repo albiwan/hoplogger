@@ -1,0 +1,6 @@
+{
+  "name": "Hoplogger",
+  "description": "Untappd check-in reviewer and social media publisher for Bluesky and Instagram with AI post generation and automated polling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

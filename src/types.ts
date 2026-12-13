@@ -1,0 +1,122 @@
+export interface UntappdCredentials {
+  username: string;
+  password?: string;
+  profileUrl: string;
+  displayName?: string;
+  autoScrape?: boolean;
+}
+
+export interface BlueskyCredentials {
+  identifier: string;
+  password?: string;
+  service?: string;
+  enabled?: boolean;
+}
+
+export interface InstagramCredentials {
+  username: string;
+  password?: string;
+  igUserId?: string;
+  accessToken?: string;
+  enabled?: boolean;
+}
+
+export type PostTone =
+  | 'vibrant'
+  | 'funny'
+  | 'informative'
+  | 'casual'
+  | 'connoisseur'
+  | 'short';
+
+export const POST_TONES: { id: PostTone; label: string; description: string }[] = [
+  { id: 'vibrant', label: 'Vibrant', description: 'Upbeat, energetic, rich sensory descriptions' },
+  { id: 'funny', label: 'Funny', description: 'Cheeky pub humour, clever wit, playful punchlines' },
+  { id: 'informative', label: 'Informative', description: 'Clear tasting notes, style context, ABV & venue details' },
+  { id: 'casual', label: 'Casual', description: 'Relaxed, conversational friend-at-the-pub voice' },
+  { id: 'connoisseur', label: 'Connoisseur', description: 'Refined aroma, palate, mouthfeel, and finish review' },
+  { id: 'short', label: 'Short & Punchy', description: 'Crisp, fast, minimal highlight' },
+];
+
+export interface ContentPreferences {
+  defaultTone: PostTone;
+  customToneNotes?: string;
+}
+
+export interface PollingConfig {
+  intervalMinutes: number;
+  active: boolean;
+  lastPolledAt: string | null;
+  checkFromDate?: string | null;
+}
+
+export interface AppCredentials {
+  untappd: UntappdCredentials;
+  bluesky: BlueskyCredentials;
+  instagram: InstagramCredentials;
+  content?: ContentPreferences;
+  polling: PollingConfig;
+}
+
+export interface BlueskyPostData {
+  text: string;
+  status: 'published' | 'queued' | 'draft' | 'failed';
+  postedAt?: string;
+  uri?: string;
+  cid?: string;
+  postUrl?: string;
+  mediaUrl?: string | null;
+  hasImage?: boolean;
+  verified?: boolean;
+  mode?: string;
+  message?: string;
+}
+
+export interface InstagramPostData {
+  caption: string;
+  status: 'published' | 'queued' | 'draft' | 'failed' | 'skipped';
+  postedAt?: string | null;
+  mediaUrl?: string | null;
+  mediaId?: string;
+  permalink?: string;
+  verified?: boolean;
+  mode?: string;
+  reason?: string;
+  message?: string;
+}
+
+export interface Checkin {
+  id: string;
+  beerName: string;
+  brewery: string;
+  style: string;
+  abv: string;
+  rating: number;
+  venue: string;
+  venueLocation?: string | null;
+  venueUrl?: string | null;
+  comment: string;
+  photoUrl: string | null;
+  checkinDate: string;
+  userHandle: string;
+  userDisplayName: string;
+  badges?: string[];
+  tone?: PostTone;
+  customToneNotes?: string;
+  hookTitle?: string;
+  tastingSummary?: string;
+  blueskyPost?: BlueskyPostData;
+  instagramPost?: InstagramPostData;
+  source?: string;
+  status?: string;
+  alreadyPosted?: boolean;
+}
+
+export interface AgentLog {
+  id: string;
+  timestamp: string;
+  level: 'info' | 'success' | 'warn' | 'error';
+  step: string;
+  message: string;
+  details?: Record<string, any>;
+}
