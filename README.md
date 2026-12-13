@@ -1,6 +1,6 @@
 # Hoplogger 🍻
 
-**Hoplogger** is an automated craft beer social publisher that bridges **Untappd**, **Bluesky**, and **Instagram**. It monitors check-ins from Untappd account `@Albiwan`, extracts the beer name, brewery, style, venue, star rating, personal tasting comments, and check-in photography, converts the review into engaging, natural-language social copy in your chosen tone using **Gemini AI**, and broadcasts the posts to Bluesky (`hoplogger.bsky.social`) and Instagram (`hoplogger101@gmail.com`).
+**Hoplogger** is an automated craft beer social publisher that bridges **Untappd**, **Bluesky**, **Instagram**, and **Facebook**. It monitors check-ins from Untappd account `@Albiwan`, extracts the beer name, brewery, style, venue, star rating, personal tasting comments, and check-in photography, converts the review into engaging, natural-language social copy in your chosen tone using **Gemini AI**, and broadcasts the posts to Bluesky (`hoplogger.bsky.social`), Instagram (`hoplogger101@gmail.com`), and Facebook (`hoplogger101@gmail.com`).
 
 ---
 
@@ -13,16 +13,16 @@
  [Cheerio Scraper / Feed Engine]
           │
           ▼
- [Gemini 4 AI Copy Converter] ──> Crafts natural, fun posts (Bluesky <= 300 chars, Instagram rich caption)
+ [Gemini 4 AI Copy Converter] ──> Crafts natural, fun posts (Bluesky, Instagram & Facebook)
           │
-    ┌─────┴─────────────────────┐
-    ▼                           ▼
-[Bluesky Publisher]      [Instagram Publisher]
-(ATProto XRPC Service)   (Media & Caption Dispatcher)
-    │                           │
-    └─────────────┬─────────────┘
-                  ▼
-   [Local History & Audit Logs]
+    ┌─────┴──────────────────────┬──────────────────────────┐
+    ▼                            ▼                          ▼
+[Bluesky Publisher]      [Instagram Publisher]      [Facebook Publisher]
+(ATProto XRPC Service)   (Meta Graph API)           (Meta Graph API)
+    │                            │                          │
+    └────────────────────────────┴──────────────────────────┘
+                                 ▼
+                   [Local History & Audit Logs]
 ```
 
 ---
@@ -72,6 +72,13 @@ Hoplogger stores account credentials in a separate, isolated JSON file as specif
     "accessToken": "<OPTIONAL_META_GRAPH_API_ACCESS_TOKEN>",
     "enabled": true
   },
+  "facebook": {
+    "username": "hoplogger101@gmail.com",
+    "password": "<YOUR_FACEBOOK_PASSWORD>",
+    "pageId": "<OPTIONAL_FACEBOOK_PAGE_ID>",
+    "accessToken": "<OPTIONAL_FACEBOOK_PAGE_ACCESS_TOKEN>",
+    "enabled": true
+  },
   "content": {
     "defaultTone": "vibrant",
     "customToneNotes": ""
@@ -91,7 +98,7 @@ You can update credentials in two ways:
 
 > **Note on Bluesky Authentication**: If your Bluesky account has 2FA enabled or restricts direct password sign-in, create an **App Password** at [bsky.app/settings/app-passwords](https://bsky.app/settings/app-passwords) and enter it in `data/credentials.json`.
 >
-> **Note on Instagram Publishing & Verification**: Automated Instagram image publishing and live page verification require a **Business or Creator** Instagram account linked to a Facebook Page, plus `igUserId` and a Meta Graph API `accessToken` entered in `data/credentials.json` (or the **Credentials File** modal). Standard username/password web logins are blocked by Instagram on automated cloud servers.
+> **Note on Instagram & Facebook Publishing & Verification**: Automated Instagram and Facebook Page image publishing and live post verification use the official Meta Graph API (`igUserId` / `pageId` and `accessToken` entered in `data/credentials.json` or the **Credentials File** modal, with built-in **Test / Discover** buttons). Standard email/password web logins are blocked by Meta on automated cloud servers.
 
 ---
 
@@ -102,15 +109,16 @@ Hoplogger includes an automated polling engine and agent pipeline (`server.ts`) 
 - **Latest Check-in Only**: Among check-ins within the eligible date window, the agent selects strictly the single latest check-in from `@Albiwan`'s feed.
 - **Deduplication Registry (`data/posted_checkins.json`)**: Tracks every check-in ID that has ever been published. If the latest eligible check-in was already posted, the agent logs an audit note and skips execution to **never repeat a post**.
 - **Strict No-Photo Policy**: If an Untappd check-in does not include a photo, Hoplogger **never creates or fabricates an artificial picture**. In this case:
-  - **Bluesky**: Publishes as an authentic, high-engagement text-only post.
+  - **Bluesky & Facebook**: Publish as authentic, high-engagement text-only posts.
   - **Instagram**: Since Instagram requires media, Instagram posting is cleanly skipped with an audit log entry.
 - **Selectable Post Tones**: Choose the style of every post — **Vibrant**, **Funny**, **Informative**, **Casual**, **Connoisseur**, or **Short & Punchy** — plus an optional custom direction note. Set a saved default tone for scheduled polls and agent runs in the dashboard toolbar or credentials modal, or switch tone on any individual check-in to regenerate and save fresh copy.
 - **Default Polling Cadence**: Every 30 minutes (configurable from 5m to 1440m via UI or `data/credentials.json`).
 - **Individual Pipeline Stages (Step-by-Step Testing)**: Each step of the loop can be triggered independently from the dashboard or API:
   1. **Stage 1 — Pull Untappd (`POST /api/agent/stage/scrape`)**: Fetches and lists live Untappd check-ins for `@Albiwan` found within your selected date range (`today` back to `checkFromDate`, or today & yesterday by default) with real beer styles, ABVs, ratings, and photos.
-  2. **Stage 2 — Generate & Review Drafts (`POST /api/generate-post`)**: Generates British English, first-person Bluesky and Instagram copy ("I" / "my") in your selected tone and saves them as editable drafts (`draft`) without publishing yet, so you can review and tweak text before posting.
+  2. **Stage 2 — Generate & Review Drafts (`POST /api/generate-post`)**: Generates British English, first-person Bluesky, Instagram, and Facebook copy ("I" / "my") in your selected tone and saves them as editable drafts (`draft`) without publishing yet, so you can review and tweak text before posting.
   3. **Stage 3 — Post to Bluesky (`POST /api/publish/bluesky`)**: Uploads the authentic check-in image via ATProto (`com.atproto.repo.uploadBlob`, up to 976 KB) and embeds it alongside the reviewed post and hashtag facets, verifies the live post via `app.bsky.feed.getPosts`, and records it in `data/posted_checkins.json`.
   4. **Stage 4 — Post to Instagram (`POST /api/publish/instagram`)**: Validates the check-in image bytes (cleanly skipping if no photo exists), publishes the media container and caption via the Meta Graph API when `igUserId` and `accessToken` are configured, and verifies the live post permalink (`POST /api/verify-post`).
+  5. **Stage 5 — Post to Facebook (`POST /api/publish/facebook`)**: Validates the check-in photo when attached (or prepares a text-only update when no photo exists), publishes to your Facebook Page via the Meta Graph API (`/{pageId}/photos` or `/{pageId}/feed`) when `pageId` and `accessToken` are configured, and verifies the live post (`POST /api/verify-post`).
 
 You can run any stage individually or trigger the full automated loop via **Run Full Loop** or `POST /api/agent/run`.
 

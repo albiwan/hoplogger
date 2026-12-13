@@ -4,12 +4,13 @@ import { AppCredentials, Checkin, POST_TONES, PostTone } from '../types';
 
 interface AgentRunnerProps {
   isRunning: boolean;
-  activeStep: number; // 0 = idle, 1 = untappd, 2 = gemini, 3 = bluesky, 4 = instagram, 5 = done
+  activeStep: number; // 0 = idle, 1 = untappd, 2 = gemini, 3 = bluesky, 4 = instagram, 5 = facebook
   onRunAgent: () => void;
   onRunStageScrape: () => void;
   onRunStageGenerate: () => void;
   onRunStageBluesky: () => void;
   onRunStageInstagram: () => void;
+  onRunStageFacebook: () => void;
   isPullingStage: boolean;
   isGeneratingStage: boolean;
   isPublishingStage: boolean;
@@ -27,6 +28,7 @@ interface AgentRunnerProps {
     totalCheckins: number;
     blueskyPosts: number;
     instagramPosts: number;
+    facebookPosts: number;
   };
 }
 
@@ -38,6 +40,7 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
   onRunStageGenerate,
   onRunStageBluesky,
   onRunStageInstagram,
+  onRunStageFacebook,
   isPullingStage,
   isGeneratingStage,
   isPublishingStage,
@@ -58,13 +61,16 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
   const untappdUser = credentials?.untappd?.username || 'Albiwan';
   const blueskyId = credentials?.bluesky?.identifier || 'hoplogger.bsky.social';
   const instaId = credentials?.instagram?.username || 'hoplogger101@gmail.com';
+  const fbId = credentials?.facebook?.username || 'hoplogger101@gmail.com';
   const now = new Date();
   const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
   const hasBlueskyDraft = Boolean(selectedCheckin?.blueskyPost?.text?.trim());
   const hasInstaDraft = Boolean(selectedCheckin?.photoUrl && selectedCheckin?.instagramPost?.caption?.trim());
+  const hasFacebookDraft = Boolean(selectedCheckin?.facebookPost?.text?.trim());
   const isBlueskyPublished = selectedCheckin?.blueskyPost?.status === 'published';
   const isInstaPublished = selectedCheckin?.instagramPost?.status === 'published';
+  const isFacebookPublished = selectedCheckin?.facebookPost?.status === 'published';
 
   const stages = [
     {
@@ -127,6 +133,28 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
       disabled: isRunning || isPublishingStage || !hasInstaDraft,
       completed: isInstaPublished,
     },
+    {
+      num: 5,
+      label: 'Post Facebook',
+      desc: !selectedCheckin
+        ? 'Select a check-in first'
+        : isFacebookPublished
+        ? selectedCheckin.facebookPost?.hasImage
+          ? 'Published with photo'
+          : 'Published to Facebook'
+        : selectedCheckin.facebookPost?.status === 'failed'
+        ? 'Needs FB Page token'
+        : hasFacebookDraft
+        ? selectedCheckin.photoUrl
+          ? 'Draft + photo ready'
+          : 'Text draft ready'
+        : 'Needs Stage 2 draft',
+      actionLabel: isPublishingStage ? 'Posting...' : isFacebookPublished ? 'Re-post' : 'Run Stage 5',
+      onAction: onRunStageFacebook,
+      busy: isPublishingStage,
+      disabled: isRunning || isPublishingStage || !hasFacebookDraft,
+      completed: isFacebookPublished,
+    },
   ];
 
   return (
@@ -144,6 +172,8 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
           <span>Bluesky: <strong className="text-stone-200">{blueskyId}</strong></span>
           <span aria-hidden="true" className="text-stone-600">·</span>
           <span>Instagram: <strong className="text-stone-200">{instaId}</strong></span>
+          <span aria-hidden="true" className="text-stone-600">·</span>
+          <span>Facebook: <strong className="text-stone-200">{fbId}</strong></span>
         </div>
 
         {/* Tone, Schedule Date Picker & Polling Controls */}
@@ -285,11 +315,11 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
               <span>Individual Pipeline Stages</span>
             </span>
             <span className="font-mono tabular-nums text-stone-400 text-[11px]">
-              {isRunning ? `Full loop · Stage ${activeStep} of 4` : 'Click any stage to run independently'}
+              {isRunning ? `Full loop · Stage ${activeStep} of 5` : 'Click any stage to run independently'}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
             {stages.map((st) => {
               const isCurrent = (isRunning && activeStep === st.num) || st.busy;
               const isPast = isRunning ? activeStep > st.num : st.completed;
@@ -344,7 +374,7 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
           </div>
 
           {/* Quick Metrics Bar */}
-          <div className="mt-3 pt-3 border-t border-stone-900 grid grid-cols-3 gap-2 text-center text-xs">
+          <div className="mt-3 pt-3 border-t border-stone-900 grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
             <div>
               <span className="text-stone-400 text-[11px] block">Check-ins Synced</span>
               <span className="text-stone-100 font-bold font-mono tabular-nums text-sm">{stats.totalCheckins}</span>
@@ -356,6 +386,10 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
             <div>
               <span className="text-stone-400 text-[11px] block">Instagram Posts</span>
               <span className="text-stone-100 font-bold font-mono tabular-nums text-sm">{stats.instagramPosts}</span>
+            </div>
+            <div>
+              <span className="text-stone-400 text-[11px] block">Facebook Posts</span>
+              <span className="text-stone-100 font-bold font-mono tabular-nums text-sm">{stats.facebookPosts}</span>
             </div>
           </div>
         </div>
