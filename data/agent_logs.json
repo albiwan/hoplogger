@@ -1,5 +1,91 @@
 [
   {
+    "id": "log-1797154498013-rti4p",
+    "timestamp": "2026-12-13T09:34:58.013Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated casual social copy for 'Putty Double IPA'",
+    "details": {
+      "tone": "casual",
+      "blueskyChars": 203,
+      "instagramChars": 366,
+      "venueLocation": "Bristol, United Kingdom",
+      "isServedAtVenue": false,
+      "requiredTags": [
+        "#VerdantBrewingCo",
+        "#UntappdAtHome"
+      ]
+    }
+  },
+  {
+    "id": "log-1797154494175-w9lsd",
+    "timestamp": "2026-12-13T09:34:54.175Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft casual British English first-person posts for Putty Double IPA...",
+    "details": {
+      "tone": "casual",
+      "hasCustomNotes": false,
+      "venueLocation": "Bristol, United Kingdom",
+      "isServedAtVenue": false,
+      "requiredTags": [
+        "#VerdantBrewingCo",
+        "#UntappdAtHome"
+      ]
+    }
+  },
+  {
+    "id": "log-1797154494152-rrsay",
+    "timestamp": "2026-12-13T09:34:54.152Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated vibrant social copy for 'Fuzzy Logic'",
+    "details": {
+      "tone": "vibrant",
+      "blueskyChars": 243,
+      "instagramChars": 553,
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "isServedAtVenue": true,
+      "requiredTags": [
+        "#BracketBrewing",
+        "#Stacks"
+      ]
+    }
+  },
+  {
+    "id": "log-1797154486098-0kbkk",
+    "timestamp": "2026-12-13T09:34:46.098Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant British English first-person posts for Fuzzy Logic...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false,
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "isServedAtVenue": true,
+      "requiredTags": [
+        "#BracketBrewing",
+        "#Stacks"
+      ]
+    }
+  },
+  {
+    "id": "log-1797154483132-c5usl",
+    "timestamp": "2026-12-13T09:34:43.132Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797154421310-2owx5",
+    "timestamp": "2026-12-13T09:33:41.310Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
     "id": "log-1797076931252-yl6le",
     "timestamp": "2026-12-12T12:02:11.253Z",
     "level": "success",
@@ -1549,64 +1635,6 @@
     "message": "Gemini API call error: {\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}. Using natural rule-based backup copy generator.",
     "details": {
       "error": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"
-    }
-  },
-  {
-    "id": "log-1796989366665-hn5cf",
-    "timestamp": "2026-12-11T11:42:46.665Z",
-    "level": "info",
-    "step": "AI Copy Generator",
-    "message": "Prompting Gemini 4 to craft natural language posts for Fate of the Ancient Mariner...",
-    "details": {}
-  },
-  {
-    "id": "log-1796989366665-3l3hr",
-    "timestamp": "2026-12-11T11:42:46.665Z",
-    "level": "info",
-    "step": "Untappd Scraper",
-    "message": "Retrieved latest check-in for @albwan: 'Fate of the Ancient Mariner' at Small Bar, Bristol",
-    "details": {
-      "beer": "Fate of the Ancient Mariner",
-      "rating": 4.5
-    }
-  },
-  {
-    "id": "log-1796989366522-cwz2c",
-    "timestamp": "2026-12-11T11:42:46.522Z",
-    "level": "info",
-    "step": "Untappd Scraper",
-    "message": "Connecting to Untappd for user @albwan...",
-    "details": {
-      "profileUrl": "https://untappd.com/user/albwan"
-    }
-  },
-  {
-    "id": "log-1796989366522-aod39",
-    "timestamp": "2026-12-11T11:42:46.522Z",
-    "level": "info",
-    "step": "Agent Loop",
-    "message": "--- Starting Hoplogger Agent Loop for @albwan ---",
-    "details": {}
-  },
-  {
-    "id": "log-1796989352324-bvukd",
-    "timestamp": "2026-12-11T11:42:32.324Z",
-    "level": "info",
-    "step": "Polling Service",
-    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
-    "details": {}
-  },
-  {
-    "id": "log-1",
-    "timestamp": "2026-12-11T09:20:00Z",
-    "level": "success",
-    "step": "Pipeline Completed",
-    "message": "Successfully processed check-in 'Supercell Double NEIPA' (ci-1049281) and published to Bluesky & Instagram.",
-    "details": {
-      "checkinId": "ci-1049281",
-      "beer": "Supercell Double NEIPA",
-      "bluesky": "Published (218 chars)",
-      "instagram": "Published (428 chars)"
     }
   }
 ]

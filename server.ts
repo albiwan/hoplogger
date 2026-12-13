@@ -863,6 +863,19 @@ function ensureRequiredHashtags(text: string, requiredTags: string[], maxLen?: n
   return result;
 }
 
+function sanitizeServedPhrasing(text: string, isServedAtVenue: boolean): string {
+  if (!isServedAtVenue || !text) return text;
+  return text
+    .replace(/\bI['’]ve just poured\b/gi, "I've just been served")
+    .replace(/\bI just poured\b/gi, 'I just ordered')
+    .replace(/\bI['’]ve poured\b/gi, 'I was just served')
+    .replace(/\bI poured myself\b/gi, 'I ordered')
+    .replace(/\bI poured\b/gi, 'I was served')
+    .replace(/\bpouring myself\b/gi, 'having')
+    .replace(/\bpoured myself\b/gi, 'ordered')
+    .replace(/\bjust poured myself\b/gi, 'just ordered');
+}
+
 // Gemini AI Post Generator
 async function generateSocialPosts(checkin: any, toneOverride?: string, customToneNotesOverride?: string) {
   const creds = getCredentials();
@@ -875,6 +888,9 @@ async function generateSocialPosts(checkin: any, toneOverride?: string, customTo
       !/^untappd check-?in$/i.test(rawVenue) &&
       !/^local craft pub$/i.test(rawVenue)
   );
+  const isAtHome = /\buntappd at home\b|\bat home\b/i.test(rawVenue);
+  const isServedAtVenue = isNamedVenue && !isAtHome;
+
   const venueForTag = rawVenue.split(',')[0].trim();
   const breweryTag = toCamelHashtag(checkin.brewery || '');
   const venueTag = isNamedVenue ? toCamelHashtag(venueForTag) : null;
@@ -885,8 +901,15 @@ async function generateSocialPosts(checkin: any, toneOverride?: string, customTo
     tone: tone.id,
     hasCustomNotes: Boolean(customNotes),
     venueLocation: venueLocationLabel || null,
+    isServedAtVenue,
     requiredTags
   });
+
+  const drinkingContext = isServedAtVenue
+    ? `At a pub/bar/taproom venue (${rawVenue}). The beer was SERVED to me by bar staff — I did NOT pour it myself.`
+    : isAtHome
+    ? `At home (${rawVenue}). I am enjoying a beer at home.`
+    : `Unspecified venue (${rawVenue || 'Untappd Check-in'}). Avoid claiming I poured a draught pint myself.`;
 
   const prompt = `
 I just checked in a beer on Untappd and I am writing my own social media posts about it:
@@ -896,6 +919,7 @@ Brewery: ${checkin.brewery}${breweryTag ? ` (Required hashtag: ${breweryTag})` :
 Style: ${checkin.style || 'Craft Beer'}
 ABV: ${checkin.abv || 'N/A'}
 Venue: ${rawVenue || 'Untappd Check-in'}${venueTag ? ` (Required hashtag: ${venueTag})` : ''}
+Drinking Context: ${drinkingContext}
 Venue Geographic Location: ${venueLocationLabel || 'Infer city/country only if explicitly stated in the venue name; otherwise refer carefully to the venue setting without guessing an unverified city'}
 My Rating: ${checkin.rating} out of 5 stars
 My Untappd Review / Tasting Notes: "${checkin.comment || 'Tasting great!'}"
@@ -904,9 +928,14 @@ Requested Post Type / Tone: ${tone.label}
 Tone Guidance: ${tone.styleDirection}
 ${customNotes ? `Additional Style Direction: ${customNotes}` : ''}
 
-STRICT LANGUAGE, VOICE, LOCATION & HASHTAG RULES:
+STRICT LANGUAGE, VOICE, SERVING, LOCATION & HASHTAG RULES:
 - Write EXCLUSIVELY in British English (UK spelling, grammar, and natural pub vocabulary: e.g., flavour, colour, favourite, humour, pint, pub, cheers, cracking, proper, cosy, savour, -ise/-our/-re). NEVER use American English spellings or phrasing (never flavor, color, favorite, humor, realized, neighborhood, canceled, etc.).
-- You MUST write strictly in the FIRST PERSON ("I", "my", "I'm", "me", "just poured", "checked in") as the exact person who drank and checked in this beer and is posting directly to my own Bluesky and Instagram accounts.
+- You MUST write strictly in the FIRST PERSON ("I", "my", "I'm", "me", "I ordered", "I'm sipping", "checked in") as the exact person who drank and checked in this beer and is posting directly to my own Bluesky and Instagram accounts.
+- SERVED AT VENUE RULE: ${
+    isServedAtVenue
+      ? `Because I am drinking at a venue (${rawVenue}), the beer was SERVED to me by staff — NEVER use phrases like "I poured", "I've poured", "I just poured", "I've just poured", "poured myself", or "pouring myself". Instead use natural phrasing such as "was served", "ordered", "enjoying a pint of", "tucking into", "sipping", or "trying".`
+      : `Avoid phrases like "I just poured" unless clearly opening a can/bottle at home; prefer "enjoying", "sipping", "trying", or "having".`
+  }
 - NEVER write in the third person. Do NOT mention "Albiwan", "@Albiwan", "the drinker", "this beer lover", "he", "she", or "they" when referring to the person drinking or reviewing the beer.
 - WORLD LOCATION REQUIREMENT: In BOTH the Bluesky post and the Instagram post, explicitly reference where in the world the venue is located in natural British English (for example, if the geographic location is "Brugge België, West-Vlaanderen", write "in Bruges, Belgium"; if "Watou België, West-Vlaanderen", write "in Watou, Belgium"; if London, write "in London, UK"). Translate any Dutch/local country spellings like "België" into natural British English ("Belgium").
 - BREWERY & VENUE HASHTAGS REQUIREMENT: Both the Bluesky post AND the Instagram caption MUST include ${breweryTag ? `the brewery hashtag ${breweryTag}` : 'a hashtag for the brewery'}${venueTag ? ` AND the venue hashtag ${venueTag}` : ' AND a hashtag for the venue'}.
@@ -914,14 +943,14 @@ STRICT LANGUAGE, VOICE, LOCATION & HASHTAG RULES:
 Convert my check-in into TWO distinct, authentic, natural-language British English first-person social media posts matching the requested "${tone.label}" tone:
 
 1. Bluesky Post:
-- Strictly in British English and first person ("I" / "my" / implied first-person check-in). Never refer to me in the third person.
+- Strictly in British English and first person ("I" / "my" / implied first-person check-in). Never refer to me in the third person, and never say "I poured" when served at a venue.
 - Strictly under 285 characters total (hard Bluesky ceiling is 300 characters, including hashtags!).
 - Clearly mention the beer name, brewery, venue, where in the world the venue was, and my rating.
 - Reflect my Untappd tasting notes in the "${tone.label}" voice.
 - MUST include ${requiredTags.join(' ')} plus 1-2 short craft beer tags like #CraftBeer (prioritising ${requiredTags.join(' ')} so total stays under 285 characters).
 
 2. Instagram Post:
-- Strictly in British English and first person ("I" / "my" / "I'm") as me sharing my own pint and tasting experience. Never refer to me in the third person.
+- Strictly in British English and first person ("I" / "my" / "I'm") as me sharing my own pint and tasting experience. Never refer to me in the third person, and never say "I poured" when served at a venue.
 - Written unmistakably in the "${tone.label}" tone.
 - Open with a strong first line suited to the chosen tone.
 - Mention the beer name, brewery, venue, where in the world the venue was (city and country in British English), my rating, and my personal tasting notes naturally.
@@ -940,7 +969,7 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         model: "gemini-4-hydrogen",
         contents: prompt,
         config: {
-          systemInstruction: `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own social feeds. Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in both posts. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never use American English spellings. Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`,
+          systemInstruction: `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own social feeds. When the check-in is at a pub, bar, or venue, the beer was served to me — never write "I poured" or "I've just poured". Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in both posts. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never use American English spellings. Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: "application/json",
           responseSchema: {
@@ -948,8 +977,8 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
             properties: {
               hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook in British English" },
               tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in British English and first person (I/my)" },
-              blueskyText: { type: Type.STRING, description: "British English first-person Bluesky post text strictly under 285 characters, referencing where in the world the venue was and including hashtags for both the brewery and venue" },
-              instagramCaption: { type: Type.STRING, description: "Full British English first-person Instagram caption referencing where in the world the venue was and including hashtags for both the brewery and venue" }
+              blueskyText: { type: Type.STRING, description: "British English first-person Bluesky post text strictly under 285 characters, referencing where in the world the venue was and including hashtags for both the brewery and venue, never saying 'I poured' when served at a venue" },
+              instagramCaption: { type: Type.STRING, description: "Full British English first-person Instagram caption referencing where in the world the venue was and including hashtags for both the brewery and venue, never saying 'I poured' when served at a venue" }
             },
             required: ["hookTitle", "tastingSummary", "blueskyText", "instagramCaption"]
           }
@@ -961,14 +990,25 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         throw new Error('Model returned an incomplete social post payload.');
       }
 
-      parsed.blueskyText = ensureRequiredHashtags(parsed.blueskyText, requiredTags, 300);
-      parsed.instagramCaption = ensureRequiredHashtags(parsed.instagramCaption, requiredTags);
+      parsed.blueskyText = ensureRequiredHashtags(
+        sanitizeServedPhrasing(parsed.blueskyText, isServedAtVenue),
+        requiredTags,
+        300
+      );
+      parsed.instagramCaption = ensureRequiredHashtags(
+        sanitizeServedPhrasing(parsed.instagramCaption, isServedAtVenue),
+        requiredTags
+      );
+      if (parsed.tastingSummary) {
+        parsed.tastingSummary = sanitizeServedPhrasing(parsed.tastingSummary, isServedAtVenue);
+      }
 
       addLog('success', 'AI Copy Generator', `Generated ${tone.label.toLowerCase()} social copy for '${checkin.beerName}'`, {
         tone: tone.id,
         blueskyChars: parsed.blueskyText.length,
         instagramChars: parsed.instagramCaption.length,
         venueLocation: venueLocationLabel || null,
+        isServedAtVenue,
         requiredTags
       });
 
@@ -2139,6 +2179,74 @@ app.post('/api/verify-post', async (req: Request, res: Response) => {
     }
 
     return res.status(400).json({ success: false, error: 'Unsupported platform.' });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/instagram/test (Validate Meta Graph API token and optionally auto-discover IG User ID)
+app.post('/api/instagram/test', async (req: Request, res: Response) => {
+  try {
+    const creds = getCredentials();
+    const igUserId = String(req.body?.igUserId ?? creds.instagram?.igUserId ?? '').trim();
+    const accessToken = String(req.body?.accessToken ?? creds.instagram?.accessToken ?? '').trim();
+
+    if (!accessToken) {
+      return res.status(400).json({
+        success: false,
+        error: 'Enter a Meta Graph API Access Token first (Instagram blocks password logins from cloud servers).'
+      });
+    }
+
+    // If no IG User ID yet, try auto-discovering via linked Facebook Pages
+    if (!igUserId) {
+      const pagesRes = await fetch(
+        `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,instagram_business_account{id,username,name}&access_token=${encodeURIComponent(accessToken)}`
+      );
+      const pagesJson = await pagesRes.json();
+      if (!pagesRes.ok) {
+        return res.status(400).json({
+          success: false,
+          error: pagesJson?.error?.message || 'Could not query Facebook Pages for this Access Token.'
+        });
+      }
+      const linkedPage = (pagesJson?.data || []).find((p: any) => p?.instagram_business_account?.id);
+      if (!linkedPage) {
+        return res.status(400).json({
+          success: false,
+          error: 'Token is valid, but no Instagram Business/Creator account linked to a Facebook Page was found. Link Instagram to a Facebook Page or enter IG User ID manually.'
+        });
+      }
+      const igAcc = linkedPage.instagram_business_account;
+      return res.json({
+        success: true,
+        discovered: true,
+        igUserId: igAcc.id,
+        username: igAcc.username || igAcc.name,
+        pageName: linkedPage.name,
+        message: `Connected to @${igAcc.username || igAcc.id} via Facebook Page "${linkedPage.name}".`
+      });
+    }
+
+    const igRes = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}?fields=id,username,name,account_type&access_token=${encodeURIComponent(accessToken)}`
+    );
+    const igJson = await igRes.json();
+    if (!igRes.ok || !igJson?.id) {
+      return res.status(400).json({
+        success: false,
+        error: igJson?.error?.message || 'Instagram Graph API rejected the IG User ID or Access Token.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      discovered: false,
+      igUserId: igJson.id,
+      username: igJson.username || igJson.name,
+      accountType: igJson.account_type || 'BUSINESS',
+      message: `Connected cleanly to Instagram @${igJson.username || igJson.id} (${igJson.account_type || 'Business/Creator'}).`
+    });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }

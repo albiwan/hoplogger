@@ -22,6 +22,8 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
   const [showBlueskyPass, setShowBlueskyPass] = useState(false);
   const [showInstaPass, setShowInstaPass] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [testingIg, setTestingIg] = useState(false);
+  const [igTestStatus, setIgTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   useEffect(() => {
     if (credentials) {
@@ -36,6 +38,40 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
     await onSaveCredentials(formData);
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 2500);
+  };
+
+  const handleTestInstagram = async () => {
+    setTestingIg(true);
+    setIgTestStatus(null);
+    try {
+      const res = await fetch('/api/instagram/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          igUserId: formData.instagram.igUserId || '',
+          accessToken: formData.instagram.accessToken || ''
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (data.igUserId && !formData.instagram.igUserId) {
+          setFormData({
+            ...formData,
+            instagram: {
+              ...formData.instagram,
+              igUserId: data.igUserId
+            }
+          });
+        }
+        setIgTestStatus({ ok: true, message: data.message });
+      } else {
+        setIgTestStatus({ ok: false, message: data.error || 'Instagram connection test failed.' });
+      }
+    } catch (err: any) {
+      setIgTestStatus({ ok: false, message: err.message || 'Network error while testing Instagram API.' });
+    } finally {
+      setTestingIg(false);
+    }
   };
 
   return (
@@ -287,9 +323,31 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
                 />
               </div>
             </div>
-            <p className="text-[11px] text-stone-400">
-              Live automated Instagram posting and post verification use the official Meta Graph API (Business/Creator account linked to a Facebook Page).
-            </p>
+            <div className="bg-stone-900/70 border border-stone-800 rounded-lg p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-stone-300 font-medium">
+                  Instagram blocks password logins from cloud servers. To publish & verify live:
+                </p>
+                <button
+                  type="button"
+                  onClick={handleTestInstagram}
+                  disabled={testingIg}
+                  className="px-2.5 py-1 rounded text-[11px] font-semibold bg-pink-500/20 hover:bg-pink-500/30 text-pink-300 border border-pink-500/30 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {testingIg ? 'Testing...' : 'Test / Discover IG Connection'}
+                </button>
+              </div>
+              <ol className="text-[11px] text-stone-400 list-decimal list-inside space-y-0.5">
+                <li>Switch your Instagram account to a free <strong className="text-stone-200">Business or Creator</strong> account and link it to a Facebook Page.</li>
+                <li>Generate a Meta Graph API token with <code className="text-pink-300">instagram_basic</code>, <code className="text-pink-300">instagram_content_publish</code>, and <code className="text-pink-300">pages_read_engagement</code>.</li>
+                <li>Paste the token above and click <strong className="text-stone-200">Test / Discover IG Connection</strong> to auto-fill your IG User ID, then save.</li>
+              </ol>
+              {igTestStatus && (
+                <p className={`text-[11px] font-medium pt-1 ${igTestStatus.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {igTestStatus.message}
+                </p>
+              )}
+            </div>
           </div>
 
           {/* Section 4: Polling Interval Settings */}
