@@ -58,11 +58,36 @@ export interface PollingConfig {
   checkFromDate?: string | null;
 }
 
+export interface LegalUrlVerification {
+  reachable: boolean;
+  statusCode: number | null;
+  contentType?: string | null;
+  title?: string | null;
+  checkedAt: string;
+  error?: string | null;
+}
+
+export interface LegalConfig {
+  privacyPolicyUrl: string;
+  termsOfServiceUrl: string;
+  dataDeletionUrl: string;
+  dataDeletionCallbackUrl?: string;
+  contactEmail?: string;
+  hostedSource?: string;
+  lastVerifiedAt?: string | null;
+  verification?: {
+    privacyPolicy?: LegalUrlVerification;
+    termsOfService?: LegalUrlVerification;
+    dataDeletion?: LegalUrlVerification;
+  };
+}
+
 export interface AppCredentials {
   untappd: UntappdCredentials;
   bluesky: BlueskyCredentials;
   instagram: InstagramCredentials;
   facebook?: FacebookCredentials;
+  legal?: LegalConfig;
   content?: ContentPreferences;
   polling: PollingConfig;
 }

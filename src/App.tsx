@@ -866,6 +866,31 @@ export default function App() {
             <span>Bluesky: <strong className="text-stone-300">{credentials?.bluesky?.identifier || 'hoplogger.bsky.social'}</strong></span>
             <span>Instagram: <strong className="text-stone-300">{credentials?.instagram?.username || 'hoplogger101@gmail.com'}</strong></span>
             <span>Facebook: <strong className="text-stone-300">{credentials?.facebook?.username || 'hoplogger101@gmail.com'}</strong></span>
+            <span aria-hidden="true" className="text-stone-700">|</span>
+            <a
+              href={/^https?:\/\//i.test(credentials?.legal?.privacyPolicyUrl || '') ? credentials?.legal?.privacyPolicyUrl : '/privacy-policy'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-amber-400 transition-colors"
+            >
+              Privacy Policy
+            </a>
+            <a
+              href={/^https?:\/\//i.test(credentials?.legal?.termsOfServiceUrl || '') ? credentials?.legal?.termsOfServiceUrl : '/terms-of-service'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-amber-400 transition-colors"
+            >
+              Terms of Service
+            </a>
+            <a
+              href={/^https?:\/\//i.test(credentials?.legal?.dataDeletionUrl || '') ? credentials?.legal?.dataDeletionUrl : '/data-deletion'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-amber-400 transition-colors"
+            >
+              User Data Deletion
+            </a>
           </div>
         </div>
       </footer>
