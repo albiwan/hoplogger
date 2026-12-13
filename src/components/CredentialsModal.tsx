@@ -339,6 +339,49 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1">
+                  Monitor Comments Every (Minutes)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="1440"
+                  value={formData.bluesky.commentPollIntervalMinutes ?? 5}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      bluesky: {
+                        ...formData.bluesky,
+                        commentPollIntervalMinutes: Math.max(1, parseInt(e.target.value, 10) || 5)
+                      }
+                    })
+                  }
+                  className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 focus:outline-none focus:border-blue-400 font-mono tabular-nums"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-5">
+                <input
+                  type="checkbox"
+                  id="blueskyAutoReply"
+                  checked={formData.bluesky.autoReplyComments ?? true}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      bluesky: {
+                        ...formData.bluesky,
+                        autoReplyComments: e.target.checked
+                      }
+                    })
+                  }
+                  className="rounded border-stone-700 text-blue-500 focus:ring-blue-500 h-4 w-4 bg-stone-900 cursor-pointer"
+                />
+                <label htmlFor="blueskyAutoReply" className="text-xs font-medium text-stone-200 cursor-pointer">
+                  Auto-reply to Bluesky comments (British English)
+                </label>
+              </div>
             </div>
           </div>
 

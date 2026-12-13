@@ -11,6 +11,9 @@ export interface BlueskyCredentials {
   password?: string;
   service?: string;
   enabled?: boolean;
+  autoReplyComments?: boolean;
+  commentPollIntervalMinutes?: number;
+  lastCommentsCheckedAt?: string | null;
 }
 
 export interface InstagramCredentials {
@@ -139,6 +142,9 @@ export interface Checkin {
   id: string;
   beerName: string;
   brewery: string;
+  beerUrl?: string | null;
+  beerDescription?: string | null;
+  ibu?: string | null;
   style: string;
   abv: string;
   rating: number;
@@ -161,6 +167,55 @@ export interface Checkin {
   source?: string;
   status?: string;
   alreadyPosted?: boolean;
+}
+
+export interface BeerLookupDetails {
+  beerName: string;
+  brewery: string;
+  venue?: string | null;
+  venueLocation?: string | null;
+  style?: string | null;
+  abv?: string | null;
+  ibu?: string | null;
+  hopProfile?: string | null;
+  beerNotes?: string | null;
+  breweryNotes?: string | null;
+  venueNotes?: string | null;
+  sources?: { title: string; uri: string }[];
+  fetchedAt?: string;
+}
+
+export interface BlueskyCommentItem {
+  commentUri: string;
+  commentCid: string;
+  commentUrl?: string;
+  rootPostUri: string;
+  rootPostCid: string;
+  rootPostUrl?: string;
+  rootPostText: string;
+  parentUri: string;
+  parentCid: string;
+  authorDid: string;
+  authorHandle: string;
+  authorDisplayName?: string;
+  commentText: string;
+  commentedAt: string;
+  conversationContext?: { author: string; text: string }[];
+  matchedCheckinId?: string | null;
+  beerName?: string | null;
+  brewery?: string | null;
+  venue?: string | null;
+  venueLocation?: string | null;
+  beerLookup?: BeerLookupDetails | null;
+  status: 'unanswered' | 'draft' | 'replied' | 'failed';
+  draftReplyText?: string;
+  replyUri?: string;
+  replyCid?: string;
+  replyUrl?: string;
+  replyText?: string;
+  repliedAt?: string;
+  verified?: boolean;
+  errorMessage?: string;
 }
 
 export interface AgentLog {

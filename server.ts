@@ -29,6 +29,7 @@ const CHECKINS_FILE = path.join(DATA_DIR, 'checkins.json');
 const LOGS_FILE = path.join(DATA_DIR, 'agent_logs.json');
 const POSTED_CHECKINS_FILE = path.join(DATA_DIR, 'posted_checkins.json');
 const DELETION_REQUESTS_FILE = path.join(DATA_DIR, 'deletion_requests.json');
+const BLUESKY_REPLIES_FILE = path.join(DATA_DIR, 'bluesky_replies.json');
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
@@ -70,7 +71,11 @@ function getCredentials() {
         ...parsed,
         bluesky: {
           ...parsed.bluesky,
-          identifier: !rawBskyId || rawBskyId === 'hoplogger' ? 'hoplogger.bsky.social' : rawBskyId
+          identifier: !rawBskyId || rawBskyId === 'hoplogger' ? 'hoplogger.bsky.social' : rawBskyId,
+          enabled: parsed.bluesky?.enabled ?? true,
+          autoReplyComments: parsed.bluesky?.autoReplyComments ?? true,
+          commentPollIntervalMinutes: Math.max(1, Number(parsed.bluesky?.commentPollIntervalMinutes) || 5),
+          lastCommentsCheckedAt: parsed.bluesky?.lastCommentsCheckedAt ?? null
         },
         instagram: {
           username: parsed.instagram?.username || 'hoplogger101@gmail.com',
@@ -125,7 +130,10 @@ function getCredentials() {
       identifier: "hoplogger.bsky.social",
       password: "Alexander1",
       service: "https://bsky.social",
-      enabled: true
+      enabled: true,
+      autoReplyComments: true,
+      commentPollIntervalMinutes: 5,
+      lastCommentsCheckedAt: null as string | null
     },
     instagram: {
       username: "hoplogger101@gmail.com",
@@ -396,10 +404,12 @@ function evaluateScheduleDateWindow(
   };
 }
 
-// In-memory cache for Untappd beer style & ABV metadata keyed by beer path (e.g. /b/bracket-brewing-fuzzy-logic/7660175)
-const beerMetaCache = new Map<string, { style: string; abv: string }>();
+// In-memory cache for Untappd beer style, ABV, IBU, description & brewery info keyed by beer path (e.g. /b/bracket-brewing-fuzzy-logic/7660175)
+const beerMetaCache = new Map<string, { style: string; abv: string; ibu: string | null; description: string | null; breweryHref?: string | null; breweryLocation?: string | null }>();
 // In-memory cache for Untappd venue geographic location keyed by venue path (e.g. /v/stacks/12371688)
 const venueMetaCache = new Map<string, string | null>();
+// In-memory cache for enriched beer/brewery/venue lookup
+const beerLookupCache = new Map<string, any>();
 
 const UNTAPPD_HEADERS = {
   'User-Agent': 'Hoplogger/1.0 (+https://github.com/albiwan/hoplogger)',
@@ -408,16 +418,20 @@ const UNTAPPD_HEADERS = {
   'Cache-Control': 'no-cache',
 };
 
-async function fetchUntappdBeerMeta(beerHref: string): Promise<{ style: string; abv: string }> {
-  const fallback = { style: 'Craft Beer', abv: 'N/A' };
-  if (!beerHref || !beerHref.startsWith('/b/')) return fallback;
-  const cached = beerMetaCache.get(beerHref);
+async function fetchUntappdBeerMeta(beerHref: string): Promise<{ style: string; abv: string; ibu: string | null; description: string | null; breweryHref?: string | null; breweryLocation?: string | null }> {
+  const fallback = { style: 'Craft Beer', abv: 'N/A', ibu: null as string | null, description: null as string | null, breweryHref: null as string | null, breweryLocation: null as string | null };
+  if (!beerHref) return fallback;
+  const beerPath = beerHref.startsWith('http')
+    ? beerHref.replace(/^https?:\/\/untappd\.com/i, '')
+    : beerHref;
+  if (!beerPath.startsWith('/b/')) return fallback;
+  const cached = beerMetaCache.get(beerPath);
   if (cached) return cached;
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(`https://untappd.com${beerHref}`, {
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(`https://untappd.com${beerPath}`, {
       headers: UNTAPPD_HEADERS,
       signal: controller.signal
     });
@@ -433,8 +447,34 @@ async function fetchUntappdBeerMeta(beerHref: string): Promise<{ style: string; 
     const style = $('p.style').first().text().trim() || fallback.style;
     const rawAbv = $('p.abv').first().text().trim();
     const abv = rawAbv ? rawAbv.replace(/\s*ABV$/i, '').trim() : fallback.abv;
-    const result = { style, abv };
-    beerMetaCache.set(beerHref, result);
+    const rawIbu = $('p.ibu').first().text().trim();
+    const ibu = rawIbu && !/^N\/A/i.test(rawIbu) ? rawIbu.replace(/\s*IBU$/i, '').trim() : null;
+    const rawDesc =
+      $('.beer-descrption-read-less').first().text().replace(/\s*Show Less\s*$/i, '').trim() ||
+      $('.beer-descrption-read-more').first().text().replace(/\s*Show More\s*$/i, '').trim() ||
+      null;
+    const description = rawDesc ? rawDesc.replace(/\s+/g, ' ').trim() : null;
+    const breweryHref = $('.brewery a').first().attr('href') || null;
+    let breweryLocation: string | null = null;
+    if (breweryHref && breweryHref.startsWith('/')) {
+      try {
+        const bCtrl = new AbortController();
+        const bTimer = setTimeout(() => bCtrl.abort(), 3500);
+        const bRes = await fetch(`https://untappd.com${breweryHref}`, { headers: UNTAPPD_HEADERS, signal: bCtrl.signal });
+        clearTimeout(bTimer);
+        if (bRes.ok) {
+          const bHtml = await bRes.text();
+          if (!/just a moment|challenges\.cloudflare\.com/i.test(bHtml)) {
+            const $b = cheerio.load(bHtml);
+            breweryLocation = $b('p.brewery').first().text().replace(/\s+/g, ' ').trim() || null;
+          }
+        }
+      } catch {
+        // Ignore brewery page lookup failures
+      }
+    }
+    const result = { style, abv, ibu, description, breweryHref, breweryLocation };
+    beerMetaCache.set(beerPath, result);
     return result;
   } catch {
     return fallback;
@@ -736,6 +776,9 @@ async function scrapeUntappdUser(
           id: checkinId,
           beerName,
           brewery,
+          beerUrl: beerHref ? (beerHref.startsWith('http') ? beerHref : `https://untappd.com${beerHref}`) : null,
+          beerDescription: null as string | null,
+          ibu: null as string | null,
           style: 'Craft Beer',
           abv: 'N/A',
           rating,
@@ -757,7 +800,7 @@ async function scrapeUntappdUser(
 
   parsedEntries.sort((a, b) => b.ts - a.ts);
 
-  // Enrich matched check-ins with real beer style, ABV, and venue geographic location
+  // Enrich matched check-ins with real beer style, ABV, IBU, beer description & venue geographic location
   if (parsedEntries.length > 0) {
     await Promise.all(
       parsedEntries.map(async (entry) => {
@@ -768,6 +811,8 @@ async function scrapeUntappdUser(
         if (meta) {
           entry.checkin.style = meta.style;
           entry.checkin.abv = meta.abv;
+          entry.checkin.ibu = meta.ibu;
+          entry.checkin.beerDescription = meta.description;
         }
         if (venueLoc) {
           entry.checkin.venueLocation = venueLoc;
@@ -1448,6 +1493,886 @@ async function publishToBluesky(text: string, checkinId: string, photoUrl?: stri
   };
 }
 
+// ---------------- BLUESKY COMMENT MONITORING, BEER LOOKUP & CONVERSATIONAL REPLIES ---------------- //
+
+interface StoredBlueskyRepliesState {
+  comments: any[];
+  lastCheckedAt: string | null;
+  lastError: string | null;
+}
+
+function getBlueskyRepliesState(): StoredBlueskyRepliesState {
+  if (fs.existsSync(BLUESKY_REPLIES_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(BLUESKY_REPLIES_FILE, 'utf-8'));
+      return {
+        comments: Array.isArray(parsed?.comments) ? parsed.comments : [],
+        lastCheckedAt: parsed?.lastCheckedAt ?? null,
+        lastError: parsed?.lastError ?? null
+      };
+    } catch (e) {
+      console.error('Error reading bluesky_replies.json:', e);
+    }
+  }
+  const initial: StoredBlueskyRepliesState = { comments: [], lastCheckedAt: null, lastError: null };
+  fs.writeFileSync(BLUESKY_REPLIES_FILE, JSON.stringify(initial, null, 2), 'utf-8');
+  return initial;
+}
+
+function saveBlueskyRepliesState(state: StoredBlueskyRepliesState) {
+  const trimmed = {
+    ...state,
+    comments: (state.comments || []).slice(0, 150)
+  };
+  fs.writeFileSync(BLUESKY_REPLIES_FILE, JSON.stringify(trimmed, null, 2), 'utf-8');
+}
+
+function buildBlueskyPostUrl(uri: string, authorHandle?: string): string | undefined {
+  const match = String(uri || '').match(/^at:\/\/([^/]+)\/app\.bsky\.feed\.post\/([^/]+)$/);
+  if (!match) return undefined;
+  const actor = authorHandle || match[1];
+  const rkey = match[2];
+  return `https://bsky.app/profile/${encodeURIComponent(actor)}/post/${encodeURIComponent(rkey)}`;
+}
+
+async function createBlueskySession() {
+  const creds = getCredentials();
+  const identifier = creds.bluesky?.identifier || 'hoplogger.bsky.social';
+  const password = creds.bluesky?.password || '';
+  const service = creds.bluesky?.service || 'https://bsky.social';
+
+  if (!password) {
+    throw new Error(`Bluesky password is not configured for ${identifier} in data/credentials.json.`);
+  }
+
+  const authRes = await fetch(`${service}/xrpc/com.atproto.server.createSession`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier, password })
+  });
+
+  if (!authRes.ok) {
+    const errJson = await authRes.json().catch(() => ({}));
+    throw new Error(`Bluesky authentication failed for ${identifier}: ${errJson.message || authRes.statusText}`);
+  }
+
+  const authData = await authRes.json();
+  return {
+    accessJwt: String(authData.accessJwt),
+    did: String(authData.did),
+    handle: String(authData.handle || identifier),
+    service
+  };
+}
+
+// Parse "<Beer> by <Brewery> at <Venue>" from check-in image alt text or Bluesky post text
+function extractBeerContextFromBlueskyPost(post: any) {
+  const text = String(post?.record?.text || '');
+  const alt =
+    String(
+      post?.embed?.images?.[0]?.alt ||
+      post?.record?.embed?.images?.[0]?.alt ||
+      ''
+    ).trim();
+
+  let beerName: string | null = null;
+  let brewery: string | null = null;
+  let venue: string | null = null;
+
+  // Format emitted by Hoplogger: "<Beer> by <Brewery> at <Venue>"
+  const altMatch = alt.match(/^(.+?)\s+by\s+(.+?)\s+at\s+(.+)$/i);
+  if (altMatch) {
+    beerName = altMatch[1].trim();
+    brewery = altMatch[2].trim();
+    venue = altMatch[3].trim();
+  }
+
+  // Fallback parse from post copy if alt text is absent
+  if (!beerName) {
+    const orderedMatch = text.match(/(?:ordered|served|trying|enjoying|sipping|poured)\s+(?:a\s+)?(.+?)\s+(?:by|from)\s+(.+?)\s+at\s+(.+?)(?:[!.\n]|$)/i);
+    if (orderedMatch) {
+      beerName = orderedMatch[1].replace(/\([^)]*%[^)]*\)/g, '').trim();
+      brewery = orderedMatch[2].trim();
+      venue = orderedMatch[3].replace(/\s+in\s+[^!.\n]+$/i, '').trim();
+    }
+  }
+
+  return { beerName, brewery, venue, alt, text };
+}
+
+// In-memory short-TTL cache of recent live Untappd check-ins for matching Bluesky posts
+let recentUntappdFeedCache: { fetchedAt: number; checkins: any[] } = { fetchedAt: 0, checkins: [] };
+
+async function getAllKnownCheckinsForMatching(): Promise<any[]> {
+  const localCheckins = getCheckins();
+  const now = Date.now();
+  if (now - recentUntappdFeedCache.fetchedAt > 10 * 60 * 1000) {
+    try {
+      const creds = getCredentials();
+      const untappdUser = creds.untappd?.username || 'Albiwan';
+      const twoWeeksAgo = new Date();
+      twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 14);
+      const scraped = await scrapeUntappdUser(untappdUser, new Date(), formatCalendarDate(twoWeeksAgo));
+      recentUntappdFeedCache = { fetchedAt: now, checkins: scraped.checkins || [] };
+    } catch {
+      // Fall back to local history if Untappd scrape is unavailable
+    }
+  }
+
+  const byId = new Map<string, any>();
+  for (const c of localCheckins) {
+    if (c?.id) byId.set(c.id, c);
+  }
+  for (const c of recentUntappdFeedCache.checkins) {
+    if (c?.id) {
+      const prev = byId.get(c.id);
+      byId.set(c.id, prev ? { ...c, ...prev, beerUrl: prev.beerUrl || c.beerUrl, beerDescription: prev.beerDescription || c.beerDescription, ibu: prev.ibu || c.ibu } : c);
+    }
+  }
+  return Array.from(byId.values());
+}
+
+function normalizeMatchStr(val: string | null | undefined): string {
+  return String(val || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+async function matchCheckinForBlueskyPost(rootPost: any) {
+  const knownCheckins = await getAllKnownCheckinsForMatching();
+  const rootUri = String(rootPost?.uri || '');
+  const extracted = extractBeerContextFromBlueskyPost(rootPost);
+
+  // 1. Exact URI match
+  let matched = knownCheckins.find((c) => c?.blueskyPost?.uri && c.blueskyPost.uri === rootUri);
+
+  // 2. Fuzzy beer + brewery match against extracted context or post copy
+  if (!matched && (extracted.beerName || extracted.text)) {
+    const normPost = normalizeMatchStr(extracted.text);
+    const normBeer = normalizeMatchStr(extracted.beerName);
+    const normBrewery = normalizeMatchStr(extracted.brewery);
+
+    matched = knownCheckins.find((c) => {
+      const cb = normalizeMatchStr(c.beerName);
+      const cbr = normalizeMatchStr(c.brewery);
+      if (normBeer && cb && (cb.includes(normBeer) || normBeer.includes(cb))) {
+        return !normBrewery || !cbr || cbr.includes(normBrewery) || normBrewery.includes(cbr);
+      }
+      return cb.length > 4 && normPost.includes(cb) && (cbr.length < 4 || normPost.includes(cbr));
+    });
+  }
+
+  // Enrich beer metadata if Untappd beerUrl exists without description
+  if (matched && matched.beerUrl && !matched.beerDescription) {
+    const meta = await fetchUntappdBeerMeta(matched.beerUrl).catch(() => null);
+    if (meta) {
+      matched = {
+        ...matched,
+        style: matched.style === 'Craft Beer' ? meta.style : matched.style,
+        abv: matched.abv === 'N/A' ? meta.abv : matched.abv,
+        ibu: matched.ibu || meta.ibu,
+        beerDescription: matched.beerDescription || meta.description
+      };
+    }
+  }
+
+  return {
+    matchedCheckin: matched || null,
+    beerName: matched?.beerName || extracted.beerName || null,
+    brewery: matched?.brewery || extracted.brewery || null,
+    venue: matched?.venue || extracted.venue || null,
+    venueLocation: matched?.venueLocation || null
+  };
+}
+
+// Search Untappd + Gemini Google Search Grounding for hop profile, beer specs, brewery, and venue info
+async function lookupBeerBreweryVenueDetails(params: {
+  beerName?: string | null;
+  brewery?: string | null;
+  venue?: string | null;
+  venueLocation?: string | null;
+  style?: string | null;
+  abv?: string | null;
+  ibu?: string | null;
+  beerUrl?: string | null;
+  beerDescription?: string | null;
+  rootPostText?: string;
+}) {
+  const beerName = (params.beerName || '').trim();
+  const brewery = (params.brewery || '').trim();
+  const venue = (params.venue || '').trim();
+  if (!beerName && !brewery) return null;
+
+  const cacheKey = `${normalizeMatchStr(beerName)}|${normalizeMatchStr(brewery)}|${normalizeMatchStr(venue)}`;
+  if (beerLookupCache.has(cacheKey)) {
+    return beerLookupCache.get(cacheKey);
+  }
+
+  let untappdBeerMeta: Awaited<ReturnType<typeof fetchUntappdBeerMeta>> | null = null;
+  if (params.beerUrl) {
+    untappdBeerMeta = await fetchUntappdBeerMeta(params.beerUrl).catch(() => null);
+  }
+
+  const baseDesc = params.beerDescription || untappdBeerMeta?.description || null;
+  const baseStyle = params.style || untappdBeerMeta?.style || null;
+  const baseAbv = params.abv || untappdBeerMeta?.abv || null;
+  const baseIbu = params.ibu || untappdBeerMeta?.ibu || null;
+
+  // Derive hop/flavour profile directly from Untappd brewer description when present
+  let hopProfile: string | null = null;
+  if (baseDesc && /\b(hop|hops|hopped|ddh|dry[- ]hop|citra|mosaic|nectaron|nelson|krush|motueka|simcoe|galaxy|strata|sabro|el dorado|idaho|azacca|chinook|cascade|centennial|amarillo|vic secret|peacharine|riwaka)\b/i.test(baseDesc)) {
+    hopProfile = baseDesc;
+  }
+  let beerNotes: string | null = baseDesc;
+  let breweryNotes: string | null = untappdBeerMeta?.breweryLocation
+    ? `${brewery || 'Brewery'} (${untappdBeerMeta.breweryLocation})`
+    : null;
+  let venueNotes: string | null =
+    venue && params.venueLocation
+      ? `${venue} — ${params.venueLocation}`
+      : params.venueLocation || null;
+  let resolvedStyle = baseStyle;
+  let resolvedAbv = baseAbv;
+  let resolvedIbu = baseIbu;
+  let resolvedVenueLocation = params.venueLocation || null;
+  let sources: { title: string; uri: string }[] = [];
+
+  if (params.beerUrl) {
+    sources.push({ title: `${beerName || 'Beer'} on Untappd`, uri: params.beerUrl });
+  }
+
+  // Only call Gemini Google Search grounding if Untappd metadata is still missing hop profile, brewery, or venue details
+  if (!hopProfile || !breweryNotes || !venueNotes) {
+    try {
+      const searchPrompt = `Look up factual craft beer details using Google Search for:
+- Beer: "${beerName || 'Unknown'}"
+- Brewery: "${brewery || 'Unknown'}"
+- Venue: "${venue || 'Unknown'}"${params.venueLocation ? ` (${params.venueLocation})` : ''}
+${baseStyle ? `- Known style: ${baseStyle}` : ''}
+${baseAbv ? `- Known ABV: ${baseAbv}` : ''}
+${baseDesc ? `- Untappd brewer description: ${baseDesc}` : ''}
+${params.rootPostText ? `- Post context: ${params.rootPostText}` : ''}
+
+Return ONLY concise factual lines in British English using these exact prefixes (leave blank or write "Not publicly listed" if you cannot verify a detail — never guess hop names):
+STYLE: <beer style>
+ABV: <abv e.g. 8%>
+IBU: <ibu if known, else Unknown>
+HOP_PROFILE: <specific hop varieties used, dry-hopping, bitterness/aroma/fruit notes if verified; or malt/yeast/spice profile if non-hop-forward>
+BEER_NOTES: <1-2 factual sentences on tasting notes / recipe / background>
+BREWERY_NOTES: <where the brewery is based and 1 concise sentence about them>
+VENUE_NOTES: <where the venue is in the world and 1 concise phrase about the pub/bar>`;
+
+      const searchResponse = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: searchPrompt,
+        config: {
+          tools: [{ googleSearch: {} }],
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
+        }
+      });
+
+      const rawText = (searchResponse.text || '').trim();
+      const getField = (label: string): string | null => {
+        const m = rawText.match(new RegExp(`^${label}:\\s*(.+)$`, 'im'));
+        const val = m ? m[1].trim() : '';
+        if (!val || /^(unknown|not publicly listed|none|n\/a)$/i.test(val)) return null;
+        return val;
+      };
+
+      hopProfile = getField('HOP_PROFILE') || hopProfile;
+      beerNotes = getField('BEER_NOTES') || beerNotes;
+      breweryNotes = getField('BREWERY_NOTES') || breweryNotes;
+      venueNotes = getField('VENUE_NOTES') || venueNotes;
+      resolvedStyle = resolvedStyle && resolvedStyle !== 'Craft Beer' ? resolvedStyle : (getField('STYLE') || resolvedStyle);
+      resolvedAbv = resolvedAbv && resolvedAbv !== 'N/A' ? resolvedAbv : (getField('ABV') || resolvedAbv);
+      resolvedIbu = resolvedIbu || getField('IBU');
+      if (!resolvedVenueLocation && venueNotes) {
+        resolvedVenueLocation = venueNotes;
+      }
+
+      const chunks = searchResponse.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      const groundedSources = chunks
+        .filter((ch: any) => ch?.web?.uri)
+        .slice(0, 4)
+        .map((ch: any) => ({
+          title: String(ch.web.title || ch.web.uri),
+          uri: String(ch.web.uri)
+        }));
+      sources = [...sources, ...groundedSources];
+    } catch (err: any) {
+      addLog('warn', 'Beer Lookup', `Google Search grounding lookup fell back to Untappd metadata for ${beerName}: ${err.message}`);
+    }
+  }
+
+  const lookupResult = {
+    beerName: beerName || 'Craft Beer',
+    brewery: brewery || 'Independent Brewery',
+    venue: venue || null,
+    venueLocation: resolvedVenueLocation,
+    style: resolvedStyle,
+    abv: resolvedAbv,
+    ibu: resolvedIbu,
+    hopProfile,
+    beerNotes,
+    breweryNotes,
+    venueNotes,
+    sources,
+    fetchedAt: new Date().toISOString()
+  };
+
+  beerLookupCache.set(cacheKey, lookupResult);
+  addLog('info', 'Beer Lookup', `Looked up ${lookupResult.beerName} (${lookupResult.brewery})${hopProfile ? ' with hop/flavour profile' : ''}.`, {
+    beerName: lookupResult.beerName,
+    brewery: lookupResult.brewery,
+    venue: lookupResult.venue,
+    sourcesCount: sources.length
+  });
+
+  return lookupResult;
+}
+
+// Generate a conversational British English reply to a Bluesky comment referencing the check-in and beer lookup
+async function generateBlueskyCommentReply(params: {
+  rootPostText: string;
+  authorHandle: string;
+  authorDisplayName?: string;
+  commentText: string;
+  conversationContext?: { author: string; text: string }[];
+  matchedCheckin?: any | null;
+  beerLookup?: any | null;
+}) {
+  const creds = getCredentials();
+  const ourHandle = creds.bluesky?.identifier || 'hoplogger.bsky.social';
+
+  const checkinBlock = params.matchedCheckin
+    ? `Matched Untappd Check-in:
+- Beer: ${params.matchedCheckin.beerName}
+- Brewery: ${params.matchedCheckin.brewery}
+- Style: ${params.matchedCheckin.style || 'Craft Beer'} (${params.matchedCheckin.abv || 'N/A'} ABV)
+- Venue: ${params.matchedCheckin.venue}${params.matchedCheckin.venueLocation ? ` (${params.matchedCheckin.venueLocation})` : ''}
+- My Rating: ${params.matchedCheckin.rating}/5
+- My Untappd Tasting Note: "${params.matchedCheckin.comment || ''}"
+- Brewer Description from Untappd: "${params.matchedCheckin.beerDescription || 'N/A'}"`
+    : 'Matched Untappd Check-in: Use the original Bluesky post details below.';
+
+  const lookupBlock = params.beerLookup
+    ? `Looked-up Beer, Brewery & Venue Context:
+- Beer: ${params.beerLookup.beerName} by ${params.beerLookup.brewery}${params.beerLookup.style ? ` (${params.beerLookup.style}${params.beerLookup.abv ? `, ${params.beerLookup.abv}` : ''})` : ''}
+- Hop / Flavour Profile: ${params.beerLookup.hopProfile || 'Not specifically listed'}
+- Beer Notes: ${params.beerLookup.beerNotes || 'N/A'}
+- Brewery Info: ${params.beerLookup.breweryNotes || 'N/A'}
+- Venue Info: ${params.beerLookup.venueNotes || params.beerLookup.venue || 'N/A'}`
+    : 'Looked-up Beer Context: None additional found.';
+
+  const threadHistoryText =
+    params.conversationContext && params.conversationContext.length > 0
+      ? params.conversationContext.map((turn, idx) => `${idx + 1}. ${turn.author}: "${turn.text}"`).join('\n')
+      : `1. ${ourHandle}: "${params.rootPostText}"\n2. ${params.authorDisplayName || params.authorHandle}: "${params.commentText}"`;
+
+  const prompt = `Someone replied to my Bluesky beer check-in post (@${ourHandle}) and I want to reply warmly and naturally.
+
+Thread So Far:
+${threadHistoryText}
+
+Latest Comment to Reply To:
+From: ${params.authorDisplayName ? `${params.authorDisplayName} (@${params.authorHandle})` : `@${params.authorHandle}`}
+Comment: "${params.commentText}"
+
+Original Check-in Post:
+"${params.rootPostText}"
+
+${checkinBlock}
+
+${lookupBlock}
+
+REPLY RULES:
+- Write strictly in NATURAL CONVERSATIONAL BRITISH ENGLISH (UK spelling & phrasing: flavour, colour, favourite, cheers, cracking, pint, pub, balanced, proper, savour — NEVER American spellings like flavor, color, favorite).
+- Write strictly in FIRST PERSON ("I", "my", "I'm", "me") as the person who had the beer and checked it in. NEVER refer to yourself in the third person ("Albiwan", "the drinker", "they").
+- Directly engage with what ${params.authorDisplayName || params.authorHandle} asked or remarked on, sounding like a friendly craft beer chat in a pub—natural, unforced, never robotic or promotional.
+- Where it makes sense for their comment, naturally reference my check-in experience AND verified beer details—for instance, the hop profile (specific hops/citrus/stone fruit/bitterness if verified above), my Untappd rating/notes, the brewery, or the venue. Do NOT invent hop varieties or tasting facts that aren't in the check-in or looked-up details!
+- Keep the reply strictly under 275 characters total (Bluesky's hard ceiling is 300 characters). No excessive hashtags (0 hashtags is usually most natural in a reply!).`;
+
+  const maxAttempts = 3;
+  let lastError: any = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are me replying to friends and fellow beer drinkers on my own Bluesky account (@hoplogger.bsky.social). Always write in warm, conversational British English in the first person ("I", "my"). Directly answer comments using accurate check-in notes, hop profiles, brewery, and venue facts without ever inventing unverified details or exceeding 275 characters.',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              replyText: {
+                type: Type.STRING,
+                description: 'Conversational first-person British English Bluesky reply strictly under 275 characters.'
+              },
+              reasoning: {
+                type: Type.STRING,
+                description: 'Brief note on which check-in or beer/hop/brewery/venue details were referenced.'
+              }
+            },
+            required: ['replyText']
+          }
+        }
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim());
+      let replyText = String(parsed.replyText || '').trim();
+      if (!replyText) {
+        throw new Error('Model returned an empty Bluesky reply.');
+      }
+      if (replyText.length > 295) {
+        replyText = `${replyText.slice(0, 292).trim()}...`;
+      }
+
+      return {
+        replyText,
+        reasoning: String(parsed.reasoning || '').trim()
+      };
+    } catch (error: any) {
+      lastError = error;
+      const msg = String(error?.message || error);
+      const isTransient = msg.includes('503') || msg.includes('429') || msg.includes('UNAVAILABLE') || msg.includes('RESOURCE_EXHAUSTED');
+      if (isTransient && attempt < maxAttempts) {
+        const delayMs = 1200 * Math.pow(2, attempt - 1);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      break;
+    }
+  }
+
+  throw new Error(lastError?.message || 'Could not generate Bluesky reply right now.');
+}
+
+// Publish a live reply to a Bluesky comment with proper ATProto root/parent reply refs + verification
+async function publishBlueskyReply(commentItem: any, replyText: string) {
+  const cleanText = String(replyText || '').trim();
+  if (!cleanText) {
+    throw new Error('Bluesky reply text cannot be empty.');
+  }
+  if (cleanText.length > 300) {
+    throw new Error(`Bluesky reply is ${cleanText.length} characters (max 300).`);
+  }
+
+  const session = await createBlueskySession();
+  const facets = extractBlueskyTagFacets(cleanText);
+
+  const record: Record<string, any> = {
+    $type: 'app.bsky.feed.post',
+    text: cleanText,
+    langs: ['en-GB'],
+    createdAt: new Date().toISOString(),
+    reply: {
+      root: {
+        uri: commentItem.rootPostUri,
+        cid: commentItem.rootPostCid
+      },
+      parent: {
+        uri: commentItem.commentUri,
+        cid: commentItem.commentCid
+      }
+    },
+    ...(facets.length > 0 ? { facets } : {})
+  };
+
+  const postRes = await fetch(`${session.service}/xrpc/com.atproto.repo.createRecord`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${session.accessJwt}`
+    },
+    body: JSON.stringify({
+      repo: session.did,
+      collection: 'app.bsky.feed.post',
+      record
+    })
+  });
+
+  if (!postRes.ok) {
+    const errJson = await postRes.json().catch(() => ({}));
+    const msg = `Bluesky reply failed (HTTP ${postRes.status}): ${errJson.message || postRes.statusText}`;
+    addLog('error', 'Bluesky Replies', msg, { commentUri: commentItem.commentUri, error: errJson });
+    throw new Error(msg);
+  }
+
+  const postData = await postRes.json();
+  const replyUrl = buildBlueskyPostUrl(postData.uri, session.handle);
+  const verifyCheck = await verifyBlueskyPostLive(postData.uri, session.service, session.accessJwt).catch(() => ({
+    verified: false
+  }));
+
+  addLog(
+    'success',
+    'Bluesky Replies',
+    `Replied live to @${commentItem.authorHandle} on Bluesky${commentItem.beerName ? ` (${commentItem.beerName})` : ''}!`,
+    {
+      commentUri: commentItem.commentUri,
+      replyUri: postData.uri,
+      replyUrl,
+      verified: verifyCheck.verified
+    }
+  );
+
+  return {
+    replyUri: String(postData.uri),
+    replyCid: String(postData.cid),
+    replyUrl,
+    replyText: cleanText,
+    repliedAt: new Date().toISOString(),
+    verified: Boolean(verifyCheck.verified)
+  };
+}
+
+let isCheckingBlueskyComments = false;
+
+async function fetchAuthorPostsForCommentScan(session: Awaited<ReturnType<typeof createBlueskySession>>) {
+  const seenPosts = new Map<string, any>();
+
+  // 1. Live author feed from Bluesky
+  try {
+    const feedRes = await fetch(
+      `${session.service}/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(session.did)}&filter=posts_no_replies&limit=25`,
+      { headers: { 'Authorization': `Bearer ${session.accessJwt}` } }
+    );
+    if (feedRes.ok) {
+      const feedJson = await feedRes.json();
+      for (const item of feedJson?.feed || []) {
+        const p = item?.post;
+        if (p?.uri && p?.author?.did === session.did) {
+          seenPosts.set(p.uri, p);
+        }
+      }
+    }
+  } catch {
+    // Fall back to public AppView if PDS feed query fails
+  }
+
+  if (seenPosts.size === 0) {
+    const pubRes = await fetch(
+      `https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(session.handle)}&filter=posts_no_replies&limit=25`
+    );
+    if (pubRes.ok) {
+      const pubJson = await pubRes.json();
+      for (const item of pubJson?.feed || []) {
+        const p = item?.post;
+        if (p?.uri && p?.author?.did === session.did) {
+          seenPosts.set(p.uri, p);
+        }
+      }
+    }
+  }
+
+  // 2. Also include any check-in URIs recorded locally in data/checkins.json
+  const localCheckins = getCheckins();
+  for (const c of localCheckins) {
+    const uri = c?.blueskyPost?.uri;
+    if (uri && !seenPosts.has(uri)) {
+      seenPosts.set(uri, {
+        uri,
+        cid: c.blueskyPost?.cid || '',
+        replyCount: 1, // Force thread inspection for locally tracked posts
+        record: { text: c.blueskyPost?.text || '' }
+      });
+    }
+  }
+
+  return Array.from(seenPosts.values());
+}
+
+// Monitor Bluesky posts for comments, look up beer/brewery/venue info, and draft/auto-reply in natural British English
+async function monitorBlueskyComments(options?: {
+  autoReply?: boolean;
+  source?: 'background' | 'manual' | 'agent_loop';
+  generateDrafts?: boolean;
+}) {
+  if (isCheckingBlueskyComments) {
+    return {
+      success: true,
+      busy: true,
+      scannedPosts: 0,
+      discoveredComments: 0,
+      repliedCount: 0,
+      draftedCount: 0,
+      comments: getBlueskyRepliesState().comments
+    };
+  }
+
+  isCheckingBlueskyComments = true;
+  const creds = getCredentials();
+  const autoReply = options?.autoReply ?? creds.bluesky?.autoReplyComments ?? true;
+  const generateDrafts = options?.generateDrafts ?? true;
+  const sourceLabel = options?.source || 'manual';
+
+  try {
+    const session = await createBlueskySession();
+    const state = getBlueskyRepliesState();
+    const existingByUri = new Map<string, any>(
+      (state.comments || []).map((c: any) => [c.commentUri, c])
+    );
+
+    const posts = await fetchAuthorPostsForCommentScan(session);
+    const candidatePosts = posts.filter((p) => (p.replyCount ?? 0) > 0 || !p.cid);
+
+    let discoveredComments = 0;
+    let repliedCount = 0;
+    let draftedCount = 0;
+
+    for (const rootPost of candidatePosts) {
+      let threadJson: any = null;
+      try {
+        const threadRes = await fetch(
+          `${session.service}/xrpc/app.bsky.feed.getPostThread?uri=${encodeURIComponent(rootPost.uri)}&depth=6`,
+          { headers: { 'Authorization': `Bearer ${session.accessJwt}` } }
+        );
+        if (threadRes.ok) {
+          threadJson = await threadRes.json();
+        }
+      } catch {
+        // Fallback to public AppView
+      }
+      if (!threadJson?.thread?.post) {
+        const pubThreadRes = await fetch(
+          `https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?uri=${encodeURIComponent(rootPost.uri)}&depth=6`
+        ).catch(() => null);
+        if (pubThreadRes && pubThreadRes.ok) {
+          threadJson = await pubThreadRes.json();
+        }
+      }
+
+      const threadRoot = threadJson?.thread;
+      if (!threadRoot?.post || !Array.isArray(threadRoot.replies) || threadRoot.replies.length === 0) {
+        continue;
+      }
+
+      const rootPostData = threadRoot.post;
+      const rootPostUri = String(rootPostData.uri);
+      const rootPostCid = String(rootPostData.cid);
+      const rootPostText = String(rootPostData.record?.text || '');
+      const rootPostUrl = buildBlueskyPostUrl(rootPostUri, rootPostData.author?.handle || session.handle);
+
+      const postContext = await matchCheckinForBlueskyPost(rootPostData);
+
+      const walkReplies = async (
+        nodes: any[],
+        parentUri: string,
+        parentCid: string,
+        history: { author: string; text: string }[]
+      ) => {
+        for (const node of nodes) {
+          const p = node?.post;
+          if (!p?.uri || !p?.record) continue;
+
+          const authorDid = String(p.author?.did || '');
+          const authorHandle = String(p.author?.handle || authorDid);
+          const authorDisplayName = String(p.author?.displayName || '').trim() || undefined;
+          const commentText = String(p.record?.text || '').trim();
+          const commentedAt = String(p.record?.createdAt || p.indexedAt || new Date().toISOString());
+          const childReplies = Array.isArray(node.replies) ? node.replies : [];
+
+          const nextHistory = [
+            ...history,
+            { author: authorDisplayName ? `${authorDisplayName} (@${authorHandle})` : `@${authorHandle}`, text: commentText }
+          ];
+
+          if (authorDid !== session.did && commentText) {
+            discoveredComments++;
+            const existing = existingByUri.get(p.uri);
+            const liveOurReply = childReplies.find((r: any) => r?.post?.author?.did === session.did);
+
+            if (liveOurReply?.post) {
+              // Already replied live on Bluesky
+              const ourPost = liveOurReply.post;
+              existingByUri.set(p.uri, {
+                ...(existing || {}),
+                commentUri: p.uri,
+                commentCid: p.cid,
+                commentUrl: buildBlueskyPostUrl(p.uri, authorHandle),
+                rootPostUri,
+                rootPostCid,
+                rootPostUrl,
+                rootPostText,
+                parentUri,
+                parentCid,
+                authorDid,
+                authorHandle,
+                authorDisplayName,
+                commentText,
+                commentedAt,
+                conversationContext: nextHistory,
+                matchedCheckinId: postContext.matchedCheckin?.id || existing?.matchedCheckinId || null,
+                beerName: postContext.beerName || existing?.beerName || null,
+                brewery: postContext.brewery || existing?.brewery || null,
+                venue: postContext.venue || existing?.venue || null,
+                venueLocation: postContext.venueLocation || existing?.venueLocation || null,
+                beerLookup: existing?.beerLookup || null,
+                status: 'replied',
+                replyUri: ourPost.uri,
+                replyCid: ourPost.cid,
+                replyUrl: buildBlueskyPostUrl(ourPost.uri, session.handle),
+                replyText: String(ourPost.record?.text || existing?.replyText || ''),
+                repliedAt: String(ourPost.record?.createdAt || existing?.repliedAt || new Date().toISOString()),
+                verified: true
+              });
+            } else if (existing?.status === 'replied' && existing?.replyUri) {
+              // Preserve local replied record
+              existingByUri.set(p.uri, {
+                ...existing,
+                conversationContext: nextHistory
+              });
+            } else {
+              // New or unanswered comment! Look up beer/brewery/venue info & generate conversational British English reply
+              let beerLookup = existing?.beerLookup || null;
+              if (!beerLookup && (postContext.beerName || postContext.brewery)) {
+                beerLookup = await lookupBeerBreweryVenueDetails({
+                  beerName: postContext.beerName,
+                  brewery: postContext.brewery,
+                  venue: postContext.venue,
+                  venueLocation: postContext.venueLocation,
+                  style: postContext.matchedCheckin?.style,
+                  abv: postContext.matchedCheckin?.abv,
+                  ibu: postContext.matchedCheckin?.ibu,
+                  beerUrl: postContext.matchedCheckin?.beerUrl,
+                  beerDescription: postContext.matchedCheckin?.beerDescription,
+                  rootPostText
+                });
+              }
+
+              let draftReplyText = existing?.draftReplyText || '';
+              if (!draftReplyText && generateDrafts) {
+                const generated = await generateBlueskyCommentReply({
+                  rootPostText,
+                  authorHandle,
+                  authorDisplayName,
+                  commentText,
+                  conversationContext: nextHistory,
+                  matchedCheckin: postContext.matchedCheckin,
+                  beerLookup
+                });
+                draftReplyText = generated.replyText;
+                draftedCount++;
+              }
+
+              const baseRecord = {
+                ...(existing || {}),
+                commentUri: p.uri,
+                commentCid: p.cid,
+                commentUrl: buildBlueskyPostUrl(p.uri, authorHandle),
+                rootPostUri,
+                rootPostCid,
+                rootPostUrl,
+                rootPostText,
+                parentUri,
+                parentCid,
+                authorDid,
+                authorHandle,
+                authorDisplayName,
+                commentText,
+                commentedAt,
+                conversationContext: nextHistory,
+                matchedCheckinId: postContext.matchedCheckin?.id || null,
+                beerName: postContext.beerName,
+                brewery: postContext.brewery,
+                venue: postContext.venue,
+                venueLocation: postContext.venueLocation || beerLookup?.venueLocation || null,
+                beerLookup,
+                draftReplyText,
+                status: draftReplyText ? ('draft' as const) : ('unanswered' as const),
+                errorMessage: undefined
+              };
+
+              if (autoReply && draftReplyText) {
+                try {
+                  const published = await publishBlueskyReply(baseRecord, draftReplyText);
+                  repliedCount++;
+                  existingByUri.set(p.uri, {
+                    ...baseRecord,
+                    ...published,
+                    status: 'replied'
+                  });
+                } catch (err: any) {
+                  existingByUri.set(p.uri, {
+                    ...baseRecord,
+                    status: 'failed',
+                    errorMessage: err.message
+                  });
+                }
+              } else {
+                existingByUri.set(p.uri, baseRecord);
+              }
+            }
+          }
+
+          if (childReplies.length > 0) {
+            await walkReplies(childReplies, String(p.uri), String(p.cid), nextHistory);
+          }
+        }
+      };
+
+      await walkReplies(threadRoot.replies, rootPostUri, rootPostCid, [
+        { author: `@${rootPostData.author?.handle || session.handle}`, text: rootPostText }
+      ]);
+    }
+
+    const updatedComments = Array.from(existingByUri.values()).sort(
+      (a, b) => new Date(b.commentedAt || 0).getTime() - new Date(a.commentedAt || 0).getTime()
+    );
+    const checkedAt = new Date().toISOString();
+
+    saveBlueskyRepliesState({
+      comments: updatedComments,
+      lastCheckedAt: checkedAt,
+      lastError: null
+    });
+
+    const latestCreds = getCredentials();
+    latestCreds.bluesky.lastCommentsCheckedAt = checkedAt;
+    saveCredentials(latestCreds);
+
+    if (sourceLabel !== 'background' || discoveredComments > 0 || repliedCount > 0) {
+      addLog(
+        repliedCount > 0 ? 'success' : 'info',
+        'Bluesky Monitor',
+        `Checked ${posts.length} Bluesky post(s) (${sourceLabel}): ${discoveredComments} comment(s) found, ${repliedCount} replied live, ${draftedCount} new draft(s).`,
+        {
+          scannedPosts: posts.length,
+          discoveredComments,
+          repliedCount,
+          draftedCount,
+          autoReply,
+          source: sourceLabel
+        }
+      );
+    }
+
+    return {
+      success: true,
+      busy: false,
+      scannedPosts: posts.length,
+      discoveredComments,
+      repliedCount,
+      draftedCount,
+      lastCheckedAt: checkedAt,
+      comments: updatedComments
+    };
+  } catch (err: any) {
+    const state = getBlueskyRepliesState();
+    saveBlueskyRepliesState({
+      ...state,
+      lastCheckedAt: new Date().toISOString(),
+      lastError: err.message
+    });
+    addLog('error', 'Bluesky Monitor', `Bluesky comment scan failed: ${err.message}`);
+    throw err;
+  } finally {
+    isCheckingBlueskyComments = false;
+  }
+}
+
 // Verify an Instagram post live via Graph API and public permalink check
 async function verifyInstagramPostLive(mediaId?: string, permalink?: string, accessToken?: string) {
   let graphConfirmed = false;
@@ -1935,6 +2860,17 @@ async function executeAgentLoop(
   creds.polling.lastPolledAt = new Date().toISOString();
   saveCredentials(creds);
 
+  // Also check Bluesky posts for any new comments during the agent loop
+  let blueskyCommentSummary: any = null;
+  try {
+    blueskyCommentSummary = await monitorBlueskyComments({
+      autoReply: creds.bluesky?.autoReplyComments ?? true,
+      source: 'agent_loop'
+    });
+  } catch (err: any) {
+    addLog('warn', 'Bluesky Monitor', `Comment check during agent loop encountered an issue: ${err.message}`);
+  }
+
   addLog('success', 'Agent Loop', `Completed loop! New check-in '${checkin.beerName}' from @${untappdUser} processed (${aiResult.toneLabel} tone) and recorded in deduplication registry.`);
 
   return {
@@ -1944,12 +2880,14 @@ async function executeAgentLoop(
     aiResult,
     blueskyPost,
     instagramPost,
-    facebookPost
+    facebookPost,
+    blueskyCommentSummary
   };
 }
 
 // Background Polling Engine
 let pollingTimer: NodeJS.Timeout | null = null;
+let blueskyCommentTimer: NodeJS.Timeout | null = null;
 
 function setupPolling() {
   if (pollingTimer) {
@@ -1978,8 +2916,35 @@ function setupPolling() {
   }
 }
 
-// Initialize background polling on boot
+function setupBlueskyCommentMonitor() {
+  if (blueskyCommentTimer) {
+    clearInterval(blueskyCommentTimer);
+    blueskyCommentTimer = null;
+  }
+
+  const creds = getCredentials();
+  if (creds.bluesky?.enabled !== false && creds.bluesky?.password) {
+    const minutes = Math.max(1, creds.bluesky?.commentPollIntervalMinutes || 5);
+    const ms = minutes * 60 * 1000;
+    console.log(`[Hoplogger] Bluesky comment monitor active: checking every ${minutes}m (auto-reply: ${creds.bluesky?.autoReplyComments ?? true})`);
+
+    blueskyCommentTimer = setInterval(async () => {
+      try {
+        const latestCreds = getCredentials();
+        await monitorBlueskyComments({
+          autoReply: latestCreds.bluesky?.autoReplyComments ?? true,
+          source: 'background'
+        });
+      } catch (err: any) {
+        console.error('[Hoplogger] Bluesky comment monitor error:', err);
+      }
+    }, ms);
+  }
+}
+
+// Initialize background polling & Bluesky comment monitoring on boot
 setupPolling();
+setupBlueskyCommentMonitor();
 
 // ---------------- REST API ENDPOINTS ---------------- //
 
@@ -2017,6 +2982,7 @@ app.put('/api/credentials', (req: Request, res: Response) => {
     };
     saveCredentials(newCreds);
     setupPolling(); // restart timer with any new interval or active state
+    setupBlueskyCommentMonitor(); // restart Bluesky comment monitor timer with any updated cadence
     addLog('info', 'Credentials', 'Credentials, legal URLs, and schedule settings updated in data/credentials.json');
     res.json({ success: true, credentials: newCreds });
   } catch (err: any) {
@@ -2726,6 +3692,188 @@ app.post('/api/polling/toggle', (_req: Request, res: Response) => {
   saveCredentials(creds);
   setupPolling();
   res.json({ success: true, active: creds.polling.active });
+});
+
+// ---------------- BLUESKY COMMENT MONITORING & REPLY API ENDPOINTS ---------------- //
+
+// GET /api/bluesky/comments — List tracked Bluesky comments, lookup notes, drafts, replies & monitor settings
+app.get('/api/bluesky/comments', (_req: Request, res: Response) => {
+  const creds = getCredentials();
+  const state = getBlueskyRepliesState();
+  res.json({
+    success: true,
+    comments: state.comments,
+    lastCheckedAt: state.lastCheckedAt || creds.bluesky?.lastCommentsCheckedAt || null,
+    lastError: state.lastError || null,
+    monitor: {
+      autoReplyComments: creds.bluesky?.autoReplyComments ?? true,
+      commentPollIntervalMinutes: creds.bluesky?.commentPollIntervalMinutes ?? 5,
+      enabled: creds.bluesky?.enabled ?? true
+    }
+  });
+});
+
+// POST /api/bluesky/comments/check — Scan Bluesky check-in posts for comments, look up beer details, and draft or auto-reply
+app.post('/api/bluesky/comments/check', async (req: Request, res: Response) => {
+  try {
+    const creds = getCredentials();
+    const autoReply =
+      typeof req.body?.autoReply === 'boolean'
+        ? req.body.autoReply
+        : (creds.bluesky?.autoReplyComments ?? true);
+
+    const result = await monitorBlueskyComments({
+      autoReply,
+      source: 'manual',
+      generateDrafts: req.body?.generateDrafts !== false
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/bluesky/comments/generate-reply — Look up beer/hop/brewery/venue info and regenerate a conversational British English reply draft
+app.post('/api/bluesky/comments/generate-reply', async (req: Request, res: Response) => {
+  try {
+    const { commentUri, forceLookup = true } = req.body || {};
+    if (!commentUri) {
+      return res.status(400).json({ success: false, error: 'commentUri is required.' });
+    }
+
+    const state = getBlueskyRepliesState();
+    const idx = state.comments.findIndex((c: any) => c.commentUri === commentUri);
+    if (idx === -1) {
+      return res.status(404).json({ success: false, error: 'Bluesky comment record not found.' });
+    }
+
+    const item = state.comments[idx];
+    const matched = await matchCheckinForBlueskyPost({
+      uri: item.rootPostUri,
+      record: { text: item.rootPostText }
+    });
+
+    if (forceLookup) {
+      const cacheKey = `${normalizeMatchStr(item.beerName || matched.beerName)}|${normalizeMatchStr(item.brewery || matched.brewery)}|${normalizeMatchStr(item.venue || matched.venue)}`;
+      beerLookupCache.delete(cacheKey);
+    }
+
+    const beerLookup = await lookupBeerBreweryVenueDetails({
+      beerName: item.beerName || matched.beerName,
+      brewery: item.brewery || matched.brewery,
+      venue: item.venue || matched.venue,
+      venueLocation: item.venueLocation || matched.venueLocation,
+      style: matched.matchedCheckin?.style || item.beerLookup?.style,
+      abv: matched.matchedCheckin?.abv || item.beerLookup?.abv,
+      ibu: matched.matchedCheckin?.ibu || item.beerLookup?.ibu,
+      beerUrl: matched.matchedCheckin?.beerUrl,
+      beerDescription: matched.matchedCheckin?.beerDescription,
+      rootPostText: item.rootPostText
+    });
+
+    const generated = await generateBlueskyCommentReply({
+      rootPostText: item.rootPostText,
+      authorHandle: item.authorHandle,
+      authorDisplayName: item.authorDisplayName,
+      commentText: item.commentText,
+      conversationContext: item.conversationContext,
+      matchedCheckin: matched.matchedCheckin,
+      beerLookup
+    });
+
+    const updated = {
+      ...item,
+      matchedCheckinId: matched.matchedCheckin?.id || item.matchedCheckinId || null,
+      beerName: matched.beerName || item.beerName,
+      brewery: matched.brewery || item.brewery,
+      venue: matched.venue || item.venue,
+      venueLocation: matched.venueLocation || beerLookup?.venueLocation || item.venueLocation,
+      beerLookup,
+      draftReplyText: generated.replyText,
+      status: item.status === 'replied' ? 'replied' : 'draft',
+      errorMessage: undefined
+    };
+
+    state.comments[idx] = updated;
+    saveBlueskyRepliesState(state);
+
+    res.json({ success: true, comment: updated, reasoning: generated.reasoning });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/bluesky/comments/reply — Publish a reviewed/edited reply live on Bluesky
+app.post('/api/bluesky/comments/reply', async (req: Request, res: Response) => {
+  try {
+    const { commentUri, replyText } = req.body || {};
+    if (!commentUri || !replyText || !String(replyText).trim()) {
+      return res.status(400).json({ success: false, error: 'commentUri and replyText are required.' });
+    }
+
+    const state = getBlueskyRepliesState();
+    const idx = state.comments.findIndex((c: any) => c.commentUri === commentUri);
+    if (idx === -1) {
+      return res.status(404).json({ success: false, error: 'Bluesky comment record not found.' });
+    }
+
+    const item = state.comments[idx];
+    const published = await publishBlueskyReply(item, String(replyText));
+    const updated = {
+      ...item,
+      ...published,
+      draftReplyText: published.replyText,
+      status: 'replied',
+      errorMessage: undefined
+    };
+
+    state.comments[idx] = updated;
+    saveBlueskyRepliesState(state);
+
+    res.json({ success: true, comment: updated });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PATCH /api/preferences/bluesky-monitor — Configure automatic Bluesky comment monitoring & interval
+app.patch('/api/preferences/bluesky-monitor', (req: Request, res: Response) => {
+  try {
+    const creds = getCredentials();
+    const autoReplyComments =
+      typeof req.body?.autoReplyComments === 'boolean'
+        ? req.body.autoReplyComments
+        : (creds.bluesky?.autoReplyComments ?? true);
+    const intervalRaw = Number(req.body?.commentPollIntervalMinutes);
+    const commentPollIntervalMinutes = Number.isFinite(intervalRaw)
+      ? Math.min(1440, Math.max(1, Math.round(intervalRaw)))
+      : (creds.bluesky?.commentPollIntervalMinutes ?? 5);
+
+    creds.bluesky = {
+      ...creds.bluesky,
+      autoReplyComments,
+      commentPollIntervalMinutes
+    };
+    saveCredentials(creds);
+    setupBlueskyCommentMonitor();
+
+    addLog(
+      'info',
+      'Bluesky Monitor',
+      `Updated Bluesky comment monitoring: check every ${commentPollIntervalMinutes}m (${autoReplyComments ? 'Auto-Reply Active' : 'Draft Review Mode'}).`
+    );
+
+    res.json({
+      success: true,
+      bluesky: {
+        autoReplyComments: creds.bluesky.autoReplyComments,
+        commentPollIntervalMinutes: creds.bluesky.commentPollIntervalMinutes,
+        lastCommentsCheckedAt: creds.bluesky.lastCommentsCheckedAt ?? null
+      }
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // ---------------- LEGAL PAGES, EXTERNAL VERIFIER & META DATA DELETION CALLBACK ---------------- //

@@ -7,7 +7,8 @@ import { AgentLogs } from './components/AgentLogs';
 import { CredentialsModal } from './components/CredentialsModal';
 import { NewCheckinModal } from './components/NewCheckinModal';
 import { PulledCheckinsList } from './components/PulledCheckinsList';
-import { Checkin, AppCredentials, AgentLog, POST_TONES, PostTone } from './types';
+import { BlueskyCommentsPanel } from './components/BlueskyCommentsPanel';
+import { Checkin, AppCredentials, AgentLog, POST_TONES, PostTone, BlueskyCommentItem } from './types';
 import { Beer, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
 export default function App() {
@@ -41,6 +42,12 @@ export default function App() {
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
 
+  const [blueskyComments, setBlueskyComments] = useState<BlueskyCommentItem[]>([]);
+  const [lastCommentsCheckedAt, setLastCommentsCheckedAt] = useState<string | null>(null);
+  const [commentsLastError, setCommentsLastError] = useState<string | null>(null);
+  const [isCheckingComments, setIsCheckingComments] = useState(false);
+  const [busyCommentUri, setBusyCommentUri] = useState<string | null>(null);
+
   const getLocalDateKey = (d = new Date()) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -61,10 +68,11 @@ export default function App() {
   // Load initial data
   const fetchData = async () => {
     try {
-      const [checkinsRes, credsRes, logsRes] = await Promise.all([
+      const [checkinsRes, credsRes, logsRes, commentsRes] = await Promise.all([
         fetch('/api/checkins'),
         fetch('/api/credentials'),
         fetch('/api/logs'),
+        fetch('/api/bluesky/comments'),
       ]);
 
       if (checkinsRes.ok) {
@@ -85,6 +93,13 @@ export default function App() {
         const lData = await logsRes.json();
         setLogs(lData.logs || []);
       }
+
+      if (commentsRes.ok) {
+        const cmData = await commentsRes.json();
+        setBlueskyComments(cmData.comments || []);
+        setLastCommentsCheckedAt(cmData.lastCheckedAt || null);
+        setCommentsLastError(cmData.lastError || null);
+      }
     } catch (e) {
       console.error('Error fetching Hoplogger initial state:', e);
     }
@@ -92,7 +107,7 @@ export default function App() {
 
   useEffect(() => {
     fetchData();
-    // Refresh logs and check-ins every 12 seconds in background
+    // Refresh logs, check-ins, and Bluesky comments every 12 seconds in background
     const interval = setInterval(() => {
       fetch('/api/logs')
         .then((res) => res.json())
@@ -101,6 +116,14 @@ export default function App() {
       fetch('/api/checkins')
         .then((res) => res.json())
         .then((data) => setCheckins(data.checkins || []))
+        .catch(() => {});
+      fetch('/api/bluesky/comments')
+        .then((res) => res.json())
+        .then((data) => {
+          setBlueskyComments(data.comments || []);
+          setLastCommentsCheckedAt(data.lastCheckedAt || null);
+          setCommentsLastError(data.lastError || null);
+        })
         .catch(() => {});
     }, 12000);
     return () => clearInterval(interval);
@@ -693,6 +716,122 @@ export default function App() {
     }
   };
 
+  // Scan Bluesky posts for comments, look up beer details, and draft or auto-reply
+  const handleScanBlueskyComments = async (autoReply: boolean) => {
+    setIsCheckingComments(true);
+    try {
+      const res = await fetch('/api/bluesky/comments/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoReply }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setBlueskyComments(data.comments || []);
+        setLastCommentsCheckedAt(data.lastCheckedAt || new Date().toISOString());
+        setCommentsLastError(null);
+        await fetchData();
+        if (data.repliedCount > 0) {
+          showToast(`Checked ${data.scannedPosts} Bluesky posts and replied live to ${data.repliedCount} comment(s)!`);
+        } else if (data.draftedCount > 0) {
+          showToast(`Found ${data.discoveredComments} comment(s) and drafted ${data.draftedCount} British English reply!`);
+        } else {
+          showToast(`Checked ${data.scannedPosts} Bluesky posts — ${data.discoveredComments} comment(s) tracked.`, 'info');
+        }
+      } else {
+        setCommentsLastError(data.error || 'Could not scan Bluesky comments.');
+        showToast(`Bluesky comment check failed: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      setCommentsLastError(err.message);
+      showToast(`Bluesky comment check error: ${err.message}`, 'error');
+    } finally {
+      setIsCheckingComments(false);
+    }
+  };
+
+  const handleRegenerateCommentReply = async (commentUri: string) => {
+    setBusyCommentUri(commentUri);
+    try {
+      const res = await fetch('/api/bluesky/comments/generate-reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commentUri, forceLookup: true }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.comment) {
+        setBlueskyComments((prev) => prev.map((c) => (c.commentUri === commentUri ? data.comment : c)));
+        showToast('Refreshed beer lookup & British English reply draft!');
+      } else {
+        showToast(`Could not regenerate reply: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Reply generation error: ${err.message}`, 'error');
+    } finally {
+      setBusyCommentUri(null);
+    }
+  };
+
+  const handlePublishCommentReply = async (commentUri: string, replyText: string) => {
+    setBusyCommentUri(commentUri);
+    try {
+      const res = await fetch('/api/bluesky/comments/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commentUri, replyText }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.comment) {
+        setBlueskyComments((prev) => prev.map((c) => (c.commentUri === commentUri ? data.comment : c)));
+        showToast(`Posted conversational reply live on Bluesky${data.comment.verified ? ' (verified)' : ''}!`);
+        await fetchData();
+      } else {
+        showToast(`Could not post reply: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Post reply error: ${err.message}`, 'error');
+    } finally {
+      setBusyCommentUri(null);
+    }
+  };
+
+  const handleUpdateBlueskyMonitor = async (settings: {
+    autoReplyComments?: boolean;
+    commentPollIntervalMinutes?: number;
+  }) => {
+    try {
+      const res = await fetch('/api/preferences/bluesky-monitor', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settings),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.bluesky) {
+        setCredentials((prev) =>
+          prev
+            ? {
+                ...prev,
+                bluesky: {
+                  ...prev.bluesky,
+                  autoReplyComments: data.bluesky.autoReplyComments,
+                  commentPollIntervalMinutes: data.bluesky.commentPollIntervalMinutes,
+                },
+              }
+            : prev
+        );
+        showToast(
+          `Bluesky monitor updated: every ${data.bluesky.commentPollIntervalMinutes}m (${data.bluesky.autoReplyComments ? 'Auto-Reply On' : 'Draft Review'}).`
+        );
+      } else {
+        showToast(`Monitor update failed: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Monitor update error: ${err.message}`, 'error');
+    }
+  };
+
+  const pendingBlueskyComments = blueskyComments.filter((c) => c.status !== 'replied').length;
+
   // Calculate live stats
   const stats = {
     totalCheckins: checkins.length,
@@ -723,6 +862,7 @@ export default function App() {
         isDarkMode={isDarkMode}
         onToggleTheme={() => setIsDarkMode(!isDarkMode)}
         untappdUser={credentials?.untappd?.username || 'Albiwan'}
+        pendingBlueskyComments={pendingBlueskyComments}
       />
 
       {/* Main Content Viewport */}
@@ -804,6 +944,20 @@ export default function App() {
               isPublishing={isPublishing}
             />
 
+            <BlueskyCommentsPanel
+              comments={blueskyComments}
+              lastCheckedAt={lastCommentsCheckedAt}
+              lastError={commentsLastError}
+              autoReplyComments={credentials?.bluesky?.autoReplyComments ?? true}
+              commentPollIntervalMinutes={credentials?.bluesky?.commentPollIntervalMinutes ?? 5}
+              isScanning={isCheckingComments}
+              busyCommentUri={busyCommentUri}
+              onScanComments={handleScanBlueskyComments}
+              onRegenerateReply={handleRegenerateCommentReply}
+              onPublishReply={handlePublishCommentReply}
+              onUpdateMonitorSettings={handleUpdateBlueskyMonitor}
+            />
+
             {/* Quick switcher list */}
             <CheckinsHistory
               checkins={checkins}
@@ -814,6 +968,25 @@ export default function App() {
                 setSelectedCheckin(c);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
+            />
+          </div>
+        )}
+
+        {/* Tab: Dedicated Bluesky Comment Monitor & Replies */}
+        {activeTab === 'bluesky' && (
+          <div className="space-y-6">
+            <BlueskyCommentsPanel
+              comments={blueskyComments}
+              lastCheckedAt={lastCommentsCheckedAt}
+              lastError={commentsLastError}
+              autoReplyComments={credentials?.bluesky?.autoReplyComments ?? true}
+              commentPollIntervalMinutes={credentials?.bluesky?.commentPollIntervalMinutes ?? 5}
+              isScanning={isCheckingComments}
+              busyCommentUri={busyCommentUri}
+              onScanComments={handleScanBlueskyComments}
+              onRegenerateReply={handleRegenerateCommentReply}
+              onPublishReply={handlePublishCommentReply}
+              onUpdateMonitorSettings={handleUpdateBlueskyMonitor}
             />
           </div>
         )}

@@ -1,5 +1,55 @@
 [
   {
+    "id": "1621111974",
+    "beerName": "Straffe Hendrik Xmas Blend (2026)",
+    "brewery": "Brouwerij De Halve Maan",
+    "style": "Winter Ale",
+    "abv": "11%",
+    "rating": 3.25,
+    "venue": "Huisbrouwerij De Halve Maan",
+    "venueLocation": "Brugge België, West-Vlaanderen",
+    "venueUrl": "https://untappd.com/v/huisbrouwerij-de-halve-maan/26918",
+    "comment": "Not as spicy as I wanted it to be but as it warmed up the flavours improved.  Could be a little sweeter imho.",
+    "photoUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_12/568089bb559c0bbbf72556dd4339ffb2_c_1621111974_raw.jpg",
+    "checkinDate": "2026-12-12T15:25:29.000Z",
+    "userHandle": "Albiwan",
+    "userDisplayName": "Owen",
+    "badges": [
+      "Belgian Holiday  (Level 47)"
+    ],
+    "untappdUrl": "https://untappd.com/user/Albiwan/checkin/1621111974",
+    "source": "live_web",
+    "status": "processed",
+    "alreadyPosted": false,
+    "tone": "vibrant",
+    "customToneNotes": "",
+    "hookTitle": "Festive Bruges Winter Ale",
+    "tastingSummary": "I enjoyed Straffe Hendrik Xmas Blend (2026) in Bruges, Belgium, finding its flavours really opened up as it warmed, though I'd have loved a touch more spice and sweetness.",
+    "blueskyPost": {
+      "status": "published",
+      "uri": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n4kbageer52r",
+      "cid": "bafyreicpeqvys3lceowd663wgvsrqtex4x6sldjx6zsp7hr6bpdcktmcs4",
+      "postUrl": "https://bsky.app/profile/hoplogger.bsky.social/post/3n4kbageer52r",
+      "mediaUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_12/568089bb559c0bbbf72556dd4339ffb2_c_1621111974_raw.jpg",
+      "hasImage": true,
+      "verified": true,
+      "postedAt": "2026-12-13T10:58:06.262Z",
+      "mode": "live_network",
+      "text": "Enjoying Straffe Hendrik Xmas Blend (2026) by Brouwerij De Halve Maan at Huisbrouwerij De Halve Maan in Bruges, Belgium! 🍺 Not as spicy as I'd hoped, but the flavours improved as it warmed. Needs a bit more sweetness! 3.25/5 #BrouwerijDeHalveMaan #HuisbrouwerijDeHalveMaan"
+    },
+    "instagramPost": {
+      "status": "draft",
+      "caption": "Soaking up the incredible atmosphere at Huisbrouwerij De Halve Maan in Bruges, Belgium! 🍻✨ I was just served a glass of Straffe Hendrik Xmas Blend (2026) by Brouwerij De Halve Maan, and it's a proper 11% Winter Ale. It wasn't quite as spicy as I'd wanted, but as it warmed up in my glass, the rich flavours really came alive! Could be a little sweeter in my humble opinion, so it's a solid 3.25/5 from me. What's your favourite winter warmer to sip on? ❄️🍺 #BrouwerijDeHalveMaan #HuisbrouwerijDeHalveMaan #StraffeHendrik #Bruges #BelgianBeer #WinterAle #CraftBeerUK #BeerLover",
+      "mediaUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_12/568089bb559c0bbbf72556dd4339ffb2_c_1621111974_raw.jpg"
+    },
+    "facebookPost": {
+      "status": "draft",
+      "text": "Cheers from Huisbrouwerij De Halve Maan in Bruges, Belgium! 🍺✨ I'm currently tucking into a glass of Straffe Hendrik Xmas Blend (2026) by Brouwerij De Halve Maan—a hefty 11% Winter Ale. It wasn't quite as spicy as I'd hoped at first, but as it warmed up, the flavours really improved and opened up nicely. I reckon it could be a little sweeter, so I'm giving it a solid 3.25 out of 5 stars. Have any of you tried this year's blend yet, or do you have a go-to Belgian winter beer I should order next? 🍻 #BrouwerijDeHalveMaan #HuisbrouwerijDeHalveMaan #Bruges #BelgianBeer #CraftBeer",
+      "mediaUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_12/568089bb559c0bbbf72556dd4339ffb2_c_1621111974_raw.jpg",
+      "hasImage": true
+    }
+  },
+  {
     "id": "1620601602",
     "beerName": "Fuzzy Logic",
     "brewery": "Bracket Brewing",
