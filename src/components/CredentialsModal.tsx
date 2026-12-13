@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, KeyRound, Eye, EyeOff, Save, Check, FileCode, Clock, Sliders, Calendar } from 'lucide-react';
+import { X, KeyRound, Eye, EyeOff, Save, Check, FileCode, Clock, Sliders, Calendar, Shield, Copy, ExternalLink } from 'lucide-react';
 import { AppCredentials, POST_TONES, PostTone } from '../types';
 
 interface CredentialsModalProps {
@@ -9,6 +9,15 @@ interface CredentialsModalProps {
   onSaveCredentials: (creds: AppCredentials) => Promise<void>;
   isSaving: boolean;
 }
+
+const DEFAULT_LEGAL = {
+  privacyPolicyUrl: 'https://albiwan.github.io/hoplogger/privacy-policy.html',
+  termsOfServiceUrl: 'https://albiwan.github.io/hoplogger/terms-of-service.html',
+  dataDeletionUrl: 'https://albiwan.github.io/hoplogger/data-deletion.html',
+  dataDeletionCallbackUrl: 'https://ais-pre-auydnyofajumwdimpi54j7-742984686083.europe-west2.run.app/data-deletion',
+  contactEmail: 'hoplogger101@gmail.com',
+  hostedSource: 'GitHub Pages (albiwan/hoplogger)',
+};
 
 export const CredentialsModal: React.FC<CredentialsModalProps> = ({
   isOpen,
@@ -27,6 +36,9 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
   const [igTestStatus, setIgTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [testingFb, setTestingFb] = useState(false);
   const [fbTestStatus, setFbTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [verifyingLegal, setVerifyingLegal] = useState(false);
+  const [legalVerifyStatus, setLegalVerifyStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
 
   useEffect(() => {
     if (credentials) {
@@ -39,6 +51,7 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
           accessToken: '',
           enabled: true,
         },
+        legal: credentials.legal || { ...DEFAULT_LEGAL },
       });
     }
   }, [credentials]);
@@ -118,6 +131,55 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
       setFbTestStatus({ ok: false, message: err.message || 'Network error while testing Facebook API.' });
     } finally {
       setTestingFb(false);
+    }
+  };
+
+  const copyText = (value: string, key: string) => {
+    if (!value) return;
+    navigator.clipboard.writeText(value);
+    setCopiedField(key);
+    setTimeout(() => setCopiedField(null), 1800);
+  };
+
+  const handleVerifyLegalUrls = async () => {
+    setVerifyingLegal(true);
+    setLegalVerifyStatus(null);
+    try {
+      const res = await fetch('/api/legal/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          privacyPolicyUrl: formData.legal?.privacyPolicyUrl || DEFAULT_LEGAL.privacyPolicyUrl,
+          termsOfServiceUrl: formData.legal?.termsOfServiceUrl || DEFAULT_LEGAL.termsOfServiceUrl,
+          dataDeletionUrl: formData.legal?.dataDeletionUrl || DEFAULT_LEGAL.dataDeletionUrl,
+          contactEmail: formData.legal?.contactEmail || DEFAULT_LEGAL.contactEmail,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.legal) {
+        setFormData({
+          ...formData,
+          legal: data.legal,
+        });
+        setLegalVerifyStatus({
+          ok: Boolean(data.allReachable),
+          message: data.allReachable
+            ? 'All 3 URLs verified publicly (HTTP 200 OK) and saved to data/credentials.json.'
+            : 'Requested external URLs and saved details to data/credentials.json, though one or more URLs did not return HTTP 200.',
+        });
+      } else {
+        setLegalVerifyStatus({
+          ok: false,
+          message: data.error || 'Could not verify external legal URLs.',
+        });
+      }
+    } catch (err: any) {
+      setLegalVerifyStatus({
+        ok: false,
+        message: err.message || 'Network error while verifying legal URLs.',
+      });
+    } finally {
+      setVerifyingLegal(false);
     }
   };
 
@@ -527,11 +589,151 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
             </div>
           </div>
 
-          {/* Section 5: Polling Interval Settings */}
+          {/* Section 5: Privacy Policy, Terms of Service & Data Deletion URLs */}
+          <div className="bg-stone-950 p-4 rounded-xl border border-stone-800/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-violet-400 flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5" />
+                <span>5. Privacy Policy, Terms &amp; User Data Deletion URLs</span>
+              </h4>
+              <button
+                type="button"
+                onClick={handleVerifyLegalUrls}
+                disabled={verifyingLegal}
+                className="px-2.5 py-1 rounded text-[11px] font-semibold bg-violet-500/20 hover:bg-violet-500/30 text-violet-300 border border-violet-500/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                {verifyingLegal ? 'Requesting External URLs...' : 'Verify External URLs & Save'}
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {(
+                [
+                  {
+                    key: 'privacyPolicyUrl',
+                    verifyKey: 'privacyPolicy',
+                    label: 'Privacy Policy URL',
+                    value: formData.legal?.privacyPolicyUrl || DEFAULT_LEGAL.privacyPolicyUrl,
+                  },
+                  {
+                    key: 'termsOfServiceUrl',
+                    verifyKey: 'termsOfService',
+                    label: 'Terms of Service URL',
+                    value: formData.legal?.termsOfServiceUrl || DEFAULT_LEGAL.termsOfServiceUrl,
+                  },
+                  {
+                    key: 'dataDeletionUrl',
+                    verifyKey: 'dataDeletion',
+                    label: 'User Data Deletion URL',
+                    value: formData.legal?.dataDeletionUrl || DEFAULT_LEGAL.dataDeletionUrl,
+                  },
+                ] as const
+              ).map((item) => {
+                const v = formData.legal?.verification?.[item.verifyKey];
+                const safeHref = /^https?:\/\//i.test(item.value) ? item.value : '#';
+                return (
+                  <div key={item.key}>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs font-medium text-stone-300">{item.label}</label>
+                      {v && (
+                        <span className={`text-[10px] font-mono ${v.reachable ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {v.reachable ? `HTTP ${v.statusCode} · Verified` : v.error || `HTTP ${v.statusCode ?? 'Err'}`}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="url"
+                        value={item.value}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            legal: {
+                              ...(formData.legal || DEFAULT_LEGAL),
+                              [item.key]: e.target.value,
+                            },
+                          })
+                        }
+                        required
+                        className="flex-1 bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 focus:outline-none focus:border-violet-400 font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => copyText(item.value, item.key)}
+                        title="Copy URL"
+                        className="px-2 py-1.5 rounded-lg text-[11px] font-medium bg-stone-900 hover:bg-stone-800 text-stone-300 border border-stone-800 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {copiedField === item.key ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedField === item.key ? 'Copied' : 'Copy'}</span>
+                      </button>
+                      <a
+                        href={safeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open URL"
+                        className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 border border-stone-800 shrink-0"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="text-xs font-medium text-stone-300 block mb-1">
+                    Contact / Compliance Email
+                  </label>
+                  <input
+                    type="email"
+                    value={formData.legal?.contactEmail || DEFAULT_LEGAL.contactEmail}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        legal: {
+                          ...(formData.legal || DEFAULT_LEGAL),
+                          contactEmail: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 focus:outline-none focus:border-violet-400 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-stone-300 block mb-1">
+                    Meta Deletion Callback URL
+                  </label>
+                  <input
+                    type="url"
+                    value={formData.legal?.dataDeletionCallbackUrl || DEFAULT_LEGAL.dataDeletionCallbackUrl}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        legal: {
+                          ...(formData.legal || DEFAULT_LEGAL),
+                          dataDeletionCallbackUrl: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-300 focus:outline-none focus:border-violet-400 font-mono text-[11px]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {legalVerifyStatus && (
+              <p className={`text-[11px] font-medium ${legalVerifyStatus.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+                {legalVerifyStatus.message}
+              </p>
+            )}
+          </div>
+
+          {/* Section 6: Polling Interval Settings */}
           <div className="bg-stone-950 p-4 rounded-xl border border-stone-800/80 space-y-3">
             <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5" />
-              <span>5. Background Polling Scheduler</span>
+              <span>6. Background Polling Scheduler</span>
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
@@ -625,11 +827,11 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
             </div>
           </div>
 
-          {/* Section 6: Default Social Post Tone */}
+          {/* Section 7: Default Social Post Tone */}
           <div className="bg-stone-950 p-4 rounded-xl border border-stone-800/80 space-y-3">
             <h4 className="text-xs font-bold tracking-wide text-amber-400 flex items-center gap-1.5">
               <Sliders className="w-3.5 h-3.5" />
-              <span>6. Default Social Media Post Tone</span>
+              <span>7. Default Social Media Post Tone</span>
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

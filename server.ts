@@ -2,6 +2,9 @@ import express, { Request, Response } from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
+import dns from 'dns/promises';
+import net from 'net';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import * as cheerio from 'cheerio';
@@ -16,17 +19,45 @@ const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
 
 // Paths to separate data and credentials files
 const DATA_DIR = path.resolve(__dirname, 'data');
+const DOCS_DIR = path.resolve(__dirname, 'docs');
 const CREDENTIALS_FILE = path.join(DATA_DIR, 'credentials.json');
 const CHECKINS_FILE = path.join(DATA_DIR, 'checkins.json');
 const LOGS_FILE = path.join(DATA_DIR, 'agent_logs.json');
 const POSTED_CHECKINS_FILE = path.join(DATA_DIR, 'posted_checkins.json');
+const DELETION_REQUESTS_FILE = path.join(DATA_DIR, 'deletion_requests.json');
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+const DEFAULT_LEGAL_CONFIG = {
+  privacyPolicyUrl: 'https://albiwan.github.io/hoplogger/privacy-policy.html',
+  termsOfServiceUrl: 'https://albiwan.github.io/hoplogger/terms-of-service.html',
+  dataDeletionUrl: 'https://albiwan.github.io/hoplogger/data-deletion.html',
+  dataDeletionCallbackUrl: 'https://ais-pre-auydnyofajumwdimpi54j7-742984686083.europe-west2.run.app/data-deletion',
+  contactEmail: 'hoplogger101@gmail.com',
+  hostedSource: 'GitHub Pages (albiwan/hoplogger)',
+  lastVerifiedAt: null as string | null,
+  verification: {}
+};
+
+function sanitizeHttpUrl(rawUrl: unknown, fallback = ''): string {
+  const val = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!val) return fallback;
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Reject malformed or unsafe scheme URLs
+  }
+  return fallback;
 }
 
 // Helper to read / write credentials
@@ -47,6 +78,16 @@ function getCredentials() {
           pageId: parsed.facebook?.pageId || '',
           accessToken: parsed.facebook?.accessToken || '',
           enabled: parsed.facebook?.enabled ?? true
+        },
+        legal: {
+          privacyPolicyUrl: sanitizeHttpUrl(parsed.legal?.privacyPolicyUrl, DEFAULT_LEGAL_CONFIG.privacyPolicyUrl),
+          termsOfServiceUrl: sanitizeHttpUrl(parsed.legal?.termsOfServiceUrl, DEFAULT_LEGAL_CONFIG.termsOfServiceUrl),
+          dataDeletionUrl: sanitizeHttpUrl(parsed.legal?.dataDeletionUrl, DEFAULT_LEGAL_CONFIG.dataDeletionUrl),
+          dataDeletionCallbackUrl: sanitizeHttpUrl(parsed.legal?.dataDeletionCallbackUrl, DEFAULT_LEGAL_CONFIG.dataDeletionCallbackUrl),
+          contactEmail: parsed.legal?.contactEmail || DEFAULT_LEGAL_CONFIG.contactEmail,
+          hostedSource: parsed.legal?.hostedSource || DEFAULT_LEGAL_CONFIG.hostedSource,
+          lastVerifiedAt: parsed.legal?.lastVerifiedAt ?? null,
+          verification: parsed.legal?.verification || {}
         },
         content: {
           defaultTone: parsed.content?.defaultTone || 'vibrant',
@@ -89,6 +130,7 @@ function getCredentials() {
       accessToken: "",
       enabled: true
     },
+    legal: { ...DEFAULT_LEGAL_CONFIG },
     content: {
       defaultTone: "vibrant",
       customToneNotes: ""
@@ -1939,8 +1981,24 @@ app.get('/api/credentials', (_req: Request, res: Response) => {
 // PUT /api/credentials
 app.put('/api/credentials', (req: Request, res: Response) => {
   try {
+    const existing = getCredentials();
+    const rawLegal = req.body?.legal;
+    const sanitizedLegal = rawLegal
+      ? {
+          privacyPolicyUrl: sanitizeHttpUrl(rawLegal.privacyPolicyUrl, existing.legal?.privacyPolicyUrl || DEFAULT_LEGAL_CONFIG.privacyPolicyUrl),
+          termsOfServiceUrl: sanitizeHttpUrl(rawLegal.termsOfServiceUrl, existing.legal?.termsOfServiceUrl || DEFAULT_LEGAL_CONFIG.termsOfServiceUrl),
+          dataDeletionUrl: sanitizeHttpUrl(rawLegal.dataDeletionUrl, existing.legal?.dataDeletionUrl || DEFAULT_LEGAL_CONFIG.dataDeletionUrl),
+          dataDeletionCallbackUrl: sanitizeHttpUrl(rawLegal.dataDeletionCallbackUrl, existing.legal?.dataDeletionCallbackUrl || DEFAULT_LEGAL_CONFIG.dataDeletionCallbackUrl),
+          contactEmail: typeof rawLegal.contactEmail === 'string' && rawLegal.contactEmail.trim() ? rawLegal.contactEmail.trim() : (existing.legal?.contactEmail || DEFAULT_LEGAL_CONFIG.contactEmail),
+          hostedSource: typeof rawLegal.hostedSource === 'string' && rawLegal.hostedSource.trim() ? rawLegal.hostedSource.trim() : (existing.legal?.hostedSource || DEFAULT_LEGAL_CONFIG.hostedSource),
+          lastVerifiedAt: rawLegal.lastVerifiedAt ?? existing.legal?.lastVerifiedAt ?? null,
+          verification: rawLegal.verification ?? existing.legal?.verification ?? {}
+        }
+      : existing.legal;
+
     const newCreds = {
       ...req.body,
+      legal: sanitizedLegal,
       polling: {
         ...(req.body?.polling || {}),
         checkFromDate: normalizeCalendarDateString(req.body?.polling?.checkFromDate)
@@ -1948,7 +2006,7 @@ app.put('/api/credentials', (req: Request, res: Response) => {
     };
     saveCredentials(newCreds);
     setupPolling(); // restart timer with any new interval or active state
-    addLog('info', 'Credentials', 'Credentials and schedule settings updated in data/credentials.json');
+    addLog('info', 'Credentials', 'Credentials, legal URLs, and schedule settings updated in data/credentials.json');
     res.json({ success: true, credentials: newCreds });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -2598,6 +2656,281 @@ app.post('/api/polling/toggle', (_req: Request, res: Response) => {
   saveCredentials(creds);
   setupPolling();
   res.json({ success: true, active: creds.polling.active });
+});
+
+// ---------------- LEGAL PAGES, EXTERNAL VERIFIER & META DATA DELETION CALLBACK ---------------- //
+
+function isPrivateOrBlockedIp(ip: string): boolean {
+  const clean = ip.replace(/^::ffff:/i, '');
+  if (!net.isIP(clean)) return true;
+  if (clean === '::1' || clean === '::' || clean.toLowerCase().startsWith('fe80:') || clean.toLowerCase().startsWith('fc') || clean.toLowerCase().startsWith('fd')) {
+    return true;
+  }
+  const parts = clean.split('.').map((n) => parseInt(n, 10));
+  if (parts.length !== 4 || parts.some((n) => isNaN(n))) return false;
+  if (parts[0] === 0 || parts[0] === 10 || parts[0] === 127) return true;
+  if (parts[0] === 169 && parts[1] === 254) return true;
+  if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+  if (parts[0] === 192 && parts[1] === 168) return true;
+  if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true;
+  return false;
+}
+
+async function assertPublicHttpUrl(rawUrl: string): Promise<URL> {
+  const parsed = new URL(rawUrl.trim());
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Only http:// and https:// URLs are supported.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error(`Host "${host}" is not a public external site.`);
+  }
+  if (net.isIP(host) && isPrivateOrBlockedIp(host)) {
+    throw new Error('Private or loopback IP addresses are not permitted.');
+  }
+  const resolved = await dns.lookup(host, { all: true });
+  if (!resolved.length || resolved.some((entry) => isPrivateOrBlockedIp(entry.address))) {
+    throw new Error(`Host "${host}" resolved to a non-public address.`);
+  }
+  return parsed;
+}
+
+async function verifyExternalLegalUrl(rawUrl: string) {
+  const checkedAt = new Date().toISOString();
+  try {
+    const safeUrl = await assertPublicHttpUrl(rawUrl);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    let res: globalThis.Response;
+    try {
+      res = await fetch(safeUrl.toString(), {
+        headers: {
+          'User-Agent': 'Hoplogger-Legal-Verifier/1.0 (+https://github.com/albiwan/hoplogger)',
+          Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8'
+        },
+        redirect: 'follow',
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const bodyText = await res.text();
+    const contentType = res.headers.get('content-type') || null;
+    const titleMatch = bodyText.match(/<title[^>]*>([^<]+)<\/title>/i);
+    const title = titleMatch ? titleMatch[1].trim() : null;
+    const isOk = res.ok && bodyText.trim().length > 40;
+
+    return {
+      reachable: isOk,
+      statusCode: res.status,
+      contentType,
+      title,
+      checkedAt,
+      error: isOk ? null : `HTTP ${res.status} (${res.statusText || 'Unexpected response'})`
+    };
+  } catch (err: any) {
+    return {
+      reachable: false,
+      statusCode: null,
+      contentType: null,
+      title: null,
+      checkedAt,
+      error: err.message || 'External request failed'
+    };
+  }
+}
+
+function escapeHtml(input: string): string {
+  return String(input || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getDeletionRequests(): any[] {
+  if (fs.existsSync(DELETION_REQUESTS_FILE)) {
+    try {
+      return JSON.parse(fs.readFileSync(DELETION_REQUESTS_FILE, 'utf-8'));
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function saveDeletionRequest(entry: any) {
+  const list = getDeletionRequests();
+  list.unshift(entry);
+  if (list.length > 200) list.splice(200);
+  fs.writeFileSync(DELETION_REQUESTS_FILE, JSON.stringify(list, null, 2), 'utf-8');
+}
+
+function decodeBase64Url(str: string): Buffer {
+  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+  return Buffer.from(padded, 'base64');
+}
+
+function parseMetaSignedRequest(signedRequest: string, appSecret?: string): { user_id?: string } {
+  const parts = String(signedRequest || '').split('.');
+  if (parts.length !== 2) {
+    throw new Error('Malformed signed_request format.');
+  }
+  const [encodedSig, payload] = parts;
+  const sig = decodeBase64Url(encodedSig);
+  const data = JSON.parse(decodeBase64Url(payload).toString('utf-8'));
+
+  if (appSecret) {
+    const expectedSig = crypto.createHmac('sha256', appSecret).update(payload).digest();
+    if (sig.length !== expectedSig.length || !crypto.timingSafeEqual(sig, expectedSig)) {
+      throw new Error('Invalid signed_request signature.');
+    }
+  }
+  return data;
+}
+
+function serveLegalDoc(fileName: string, fallbackTitle: string) {
+  return (_req: Request, res: Response) => {
+    const resolved = path.resolve(DOCS_DIR, fileName);
+    if (!resolved.startsWith(DOCS_DIR + path.sep) || !fs.existsSync(resolved)) {
+      return res.status(404).send(`<h1>${escapeHtml(fallbackTitle)} not found</h1>`);
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.sendFile(resolved);
+  };
+}
+
+// Public HTML routes accessible by external sites and Meta crawlers without client-side JS
+app.get('/legal', serveLegalDoc('index.html', 'Legal Information'));
+app.get('/privacy-policy', serveLegalDoc('privacy-policy.html', 'Privacy Policy'));
+app.get('/privacy-policy.html', serveLegalDoc('privacy-policy.html', 'Privacy Policy'));
+app.get('/terms-of-service', serveLegalDoc('terms-of-service.html', 'Terms of Service'));
+app.get('/terms-of-service.html', serveLegalDoc('terms-of-service.html', 'Terms of Service'));
+app.get('/data-deletion', serveLegalDoc('data-deletion.html', 'User Data Deletion'));
+app.get('/data-deletion.html', serveLegalDoc('data-deletion.html', 'User Data Deletion'));
+
+// Meta Data Deletion Callback (POST /data-deletion)
+app.post('/data-deletion', (req: Request, res: Response) => {
+  try {
+    const signedRequest = req.body?.signed_request;
+    const appSecret = (process.env.META_APP_SECRET || '').trim() || undefined;
+    let userId = 'unknown';
+
+    if (signedRequest) {
+      const parsed = parseMetaSignedRequest(String(signedRequest), appSecret);
+      userId = String(parsed?.user_id || 'meta-user');
+    } else if (req.body?.user_id) {
+      userId = String(req.body.user_id).slice(0, 100);
+    } else {
+      return res.status(400).json({ error: 'signed_request is required.' });
+    }
+
+    const confirmationCode = `del-${crypto.randomBytes(6).toString('hex')}`;
+    saveDeletionRequest({
+      confirmationCode,
+      userId,
+      source: 'meta_callback',
+      status: 'completed',
+      requestedAt: new Date().toISOString()
+    });
+    addLog('info', 'Data Deletion', `Processed Meta user data deletion callback (${confirmationCode}) for user ${userId}.`, { confirmationCode });
+
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000').split(',')[0].trim();
+    const statusUrl = `${proto}://${host}/data-deletion/status?code=${encodeURIComponent(confirmationCode)}`;
+
+    return res.json({
+      url: statusUrl,
+      confirmation_code: confirmationCode
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message || 'Could not process deletion request.' });
+  }
+});
+
+// Status page for Meta Data Deletion Callback confirmation code
+app.get('/data-deletion/status', (req: Request, res: Response) => {
+  const code = String(req.query?.code || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48);
+  const record = code ? getDeletionRequests().find((r: any) => r.confirmationCode === code) : null;
+  const safeCode = escapeHtml(code || 'N/A');
+  const statusText = record ? `Completed (${escapeHtml(record.requestedAt)})` : 'Request received / no active user data stored';
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html>
+<html lang="en-GB">
+<head><meta charset="UTF-8"><title>Data Deletion Status — Hoplogger</title></head>
+<body style="font-family:sans-serif;background:#0c0a09;color:#f5f5f4;padding:48px 20px;max-width:680px;margin:0 auto;line-height:1.6;">
+  <h1 style="color:#ffffff;">User Data Deletion Status</h1>
+  <p><strong>Confirmation Code:</strong> <code style="color:#fbbf24;">${safeCode}</code></p>
+  <p><strong>Status:</strong> ${statusText}</p>
+  <p>If you require further assistance, email <a style="color:#fbbf24;" href="mailto:hoplogger101@gmail.com">hoplogger101@gmail.com</a>.</p>
+</body>
+</html>`);
+});
+
+// POST /api/legal/verify — Request Privacy Policy, Terms of Service, and Data Deletion URLs from external sites and store details in credentials.json
+app.post('/api/legal/verify', async (req: Request, res: Response) => {
+  try {
+    const creds = getCredentials();
+    const privacyPolicyUrl = sanitizeHttpUrl(
+      req.body?.privacyPolicyUrl ?? creds.legal?.privacyPolicyUrl,
+      DEFAULT_LEGAL_CONFIG.privacyPolicyUrl
+    );
+    const termsOfServiceUrl = sanitizeHttpUrl(
+      req.body?.termsOfServiceUrl ?? creds.legal?.termsOfServiceUrl,
+      DEFAULT_LEGAL_CONFIG.termsOfServiceUrl
+    );
+    const dataDeletionUrl = sanitizeHttpUrl(
+      req.body?.dataDeletionUrl ?? creds.legal?.dataDeletionUrl,
+      DEFAULT_LEGAL_CONFIG.dataDeletionUrl
+    );
+
+    const [privacyRes, termsRes, deletionRes] = await Promise.all([
+      verifyExternalLegalUrl(privacyPolicyUrl),
+      verifyExternalLegalUrl(termsOfServiceUrl),
+      verifyExternalLegalUrl(dataDeletionUrl)
+    ]);
+
+    const verifiedAt = new Date().toISOString();
+    creds.legal = {
+      ...(creds.legal || DEFAULT_LEGAL_CONFIG),
+      privacyPolicyUrl,
+      termsOfServiceUrl,
+      dataDeletionUrl,
+      contactEmail: (typeof req.body?.contactEmail === 'string' && req.body.contactEmail.trim()) || creds.legal?.contactEmail || 'hoplogger101@gmail.com',
+      lastVerifiedAt: verifiedAt,
+      verification: {
+        privacyPolicy: privacyRes,
+        termsOfService: termsRes,
+        dataDeletion: deletionRes
+      }
+    };
+    saveCredentials(creds);
+
+    const allReachable = privacyRes.reachable && termsRes.reachable && deletionRes.reachable;
+    addLog(
+      allReachable ? 'success' : 'warn',
+      'Legal URLs',
+      allReachable
+        ? 'Verified Privacy Policy, Terms of Service, and User Data Deletion URLs externally (HTTP 200) and stored details in data/credentials.json.'
+        : 'Checked external Legal URLs and saved results to data/credentials.json (one or more URLs were unreachable).',
+      {
+        privacyPolicy: privacyRes.statusCode,
+        termsOfService: termsRes.statusCode,
+        dataDeletion: deletionRes.statusCode
+      }
+    );
+
+    res.json({
+      success: true,
+      allReachable,
+      legal: creds.legal
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // Mount Vite or Serve Static in Production

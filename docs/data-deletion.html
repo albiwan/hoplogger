@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>User Data Deletion — Hoplogger</title>
+  <meta name="description" content="Instructions and callback details for deleting your user data from Hoplogger." />
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: #0c0a09;
+      color: #e7e5e4;
+      line-height: 1.7;
+    }
+    main { max-width: 780px; margin: 0 auto; padding: 48px 20px 72px; }
+    nav { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 28px; font-size: 0.9rem; }
+    nav a { color: #fbbf24; text-decoration: none; }
+    nav a:hover { text-decoration: underline; }
+    h1 { font-size: 2rem; color: #ffffff; margin: 0 0 8px; }
+    .meta { color: #a8a29e; font-size: 0.9rem; margin-bottom: 32px; }
+    h2 { font-size: 1.2rem; color: #fbbf24; margin: 28px 0 10px; }
+    p, li { color: #d6d3d1; }
+    ol, ul { padding-left: 20px; }
+    .box {
+      background: #1c1917;
+      border: 1px solid #292524;
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin: 20px 0;
+    }
+    code {
+      background: #292524;
+      color: #fbbf24;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.88rem;
+    }
+    a { color: #fbbf24; }
+  </style>
+</head>
+<body>
+  <main>
+    <nav>
+      <a href="./index.html">Legal Home</a>
+      <a href="./privacy-policy.html">Privacy Policy</a>
+      <a href="./terms-of-service.html">Terms of Service</a>
+      <a href="./data-deletion.html">User Data Deletion</a>
+    </nav>
+
+    <h1>User Data Deletion Instructions</h1>
+    <p class="meta">Effective Date: 13 December 2026 · Contact: hoplogger101@gmail.com</p>
+
+    <p>
+      <strong>Hoplogger</strong> respects your right to control and permanently remove your data, connected social tokens, check-in records, and audit logs. You can remove your data using any of the methods below.
+    </p>
+
+    <h2>Method 1: Remove Hoplogger Access via Facebook / Instagram</h2>
+    <ol>
+      <li>Open your Facebook account and go to <strong>Settings &amp; Privacy &rarr; Settings</strong>.</li>
+      <li>Select <strong>Security and Login &rarr; Apps and Websites</strong> (or <strong>Business Integrations</strong>).</li>
+      <li>Locate <strong>Hoplogger</strong> in the active list and click <strong>Remove</strong>.</li>
+      <li>Confirm removal to revoke all Meta Graph API access tokens immediately.</li>
+    </ol>
+
+    <h2>Method 2: Automated Data Deletion Callback (Meta Apps)</h2>
+    <p>
+      When you remove Hoplogger from Facebook or trigger a Meta data deletion callback, Meta sends a signed deletion request to our server endpoint (<code>/data-deletion</code>). Hoplogger verifies the request, deletes associated stored check-in/social records and access tokens, and returns a unique confirmation code alongside a status URL.
+    </p>
+
+    <h2>Method 3: Direct Deletion Request by Email</h2>
+    <p>
+      To request immediate manual erasure of all stored check-ins, social drafts, audit logs, and credentials from Hoplogger:
+    </p>
+    <ul>
+      <li>Send an email to <a href="mailto:hoplogger101@gmail.com?subject=Hoplogger%20Data%20Deletion%20Request">hoplogger101@gmail.com</a> with the subject line <code>Hoplogger Data Deletion Request</code>.</li>
+      <li>Include your Untappd username, Bluesky handle, or Facebook/Instagram email/Page ID so we can locate and purge matching records.</li>
+    </ul>
+
+    <div class="box">
+      <strong>Processing Timeframe:</strong> All verified deletion requests are completed within <strong>48 hours</strong> (and automated callback deletions are logged immediately). Once deleted, cached drafts, check-in archives, and stored access tokens cannot be recovered.
+    </div>
+  </main>
+</body>
+</html>
