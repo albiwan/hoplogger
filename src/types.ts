@@ -21,6 +21,14 @@ export interface InstagramCredentials {
   enabled?: boolean;
 }
 
+export interface FacebookCredentials {
+  username: string;
+  password?: string;
+  pageId?: string;
+  accessToken?: string;
+  enabled?: boolean;
+}
+
 export type PostTone =
   | 'vibrant'
   | 'funny'
@@ -54,6 +62,7 @@ export interface AppCredentials {
   untappd: UntappdCredentials;
   bluesky: BlueskyCredentials;
   instagram: InstagramCredentials;
+  facebook?: FacebookCredentials;
   content?: ContentPreferences;
   polling: PollingConfig;
 }
@@ -85,6 +94,20 @@ export interface InstagramPostData {
   message?: string;
 }
 
+export interface FacebookPostData {
+  text: string;
+  status: 'published' | 'queued' | 'draft' | 'failed' | 'skipped';
+  postedAt?: string | null;
+  postId?: string;
+  permalink?: string;
+  mediaUrl?: string | null;
+  hasImage?: boolean;
+  verified?: boolean;
+  mode?: string;
+  reason?: string;
+  message?: string;
+}
+
 export interface Checkin {
   id: string;
   beerName: string;
@@ -107,6 +130,7 @@ export interface Checkin {
   tastingSummary?: string;
   blueskyPost?: BlueskyPostData;
   instagramPost?: InstagramPostData;
+  facebookPost?: FacebookPostData;
   source?: string;
   status?: string;
   alreadyPosted?: boolean;

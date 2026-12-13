@@ -21,13 +21,25 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
   const [showUntappdPass, setShowUntappdPass] = useState(false);
   const [showBlueskyPass, setShowBlueskyPass] = useState(false);
   const [showInstaPass, setShowInstaPass] = useState(false);
+  const [showFbPass, setShowFbPass] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [testingIg, setTestingIg] = useState(false);
   const [igTestStatus, setIgTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [testingFb, setTestingFb] = useState(false);
+  const [fbTestStatus, setFbTestStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
   useEffect(() => {
     if (credentials) {
-      setFormData(credentials);
+      setFormData({
+        ...credentials,
+        facebook: credentials.facebook || {
+          username: 'hoplogger101@gmail.com',
+          password: 'Alexander1081@',
+          pageId: '',
+          accessToken: '',
+          enabled: true,
+        },
+      });
     }
   }, [credentials]);
 
@@ -71,6 +83,41 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
       setIgTestStatus({ ok: false, message: err.message || 'Network error while testing Instagram API.' });
     } finally {
       setTestingIg(false);
+    }
+  };
+
+  const handleTestFacebook = async () => {
+    setTestingFb(true);
+    setFbTestStatus(null);
+    try {
+      const res = await fetch('/api/facebook/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pageId: formData.facebook?.pageId || '',
+          accessToken: formData.facebook?.accessToken || ''
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setFormData({
+          ...formData,
+          facebook: {
+            username: formData.facebook?.username || 'hoplogger101@gmail.com',
+            password: formData.facebook?.password || 'Alexander1081@',
+            enabled: formData.facebook?.enabled ?? true,
+            pageId: data.pageId || formData.facebook?.pageId || '',
+            accessToken: data.pageAccessToken || formData.facebook?.accessToken || '',
+          }
+        });
+        setFbTestStatus({ ok: true, message: data.message });
+      } else {
+        setFbTestStatus({ ok: false, message: data.error || 'Facebook connection test failed.' });
+      }
+    } catch (err: any) {
+      setFbTestStatus({ ok: false, message: err.message || 'Network error while testing Facebook API.' });
+    } finally {
+      setTestingFb(false);
     }
   };
 
@@ -350,11 +397,141 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
             </div>
           </div>
 
-          {/* Section 4: Polling Interval Settings */}
+          {/* Section 4: Facebook */}
+          <div className="bg-stone-950 p-4 rounded-xl border border-stone-800/80 space-y-3">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                <span>4. Facebook Account Credentials</span>
+              </h4>
+              <span className="text-[11px] text-stone-400">Page Photo & Post Publisher</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1">
+                  Facebook Username / Email
+                </label>
+                <input
+                  type="text"
+                  value={formData.facebook?.username || ''}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      facebook: {
+                        ...(formData.facebook || { username: '' }),
+                        username: e.target.value,
+                      }
+                    })
+                  }
+                  required
+                  className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 focus:outline-none focus:border-sky-400 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1">
+                  Facebook Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showFbPass ? 'text' : 'password'}
+                    value={formData.facebook?.password || ''}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        facebook: {
+                          ...(formData.facebook || { username: 'hoplogger101@gmail.com' }),
+                          password: e.target.value,
+                        }
+                      })
+                    }
+                    className="w-full bg-stone-900 border border-stone-800 rounded-lg pl-3 pr-8 py-1.5 text-xs text-stone-100 focus:outline-none focus:border-sky-400 font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowFbPass(!showFbPass)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200 cursor-pointer"
+                  >
+                    {showFbPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1">
+                  Facebook Page ID (Graph API)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 1029384756..."
+                  value={formData.facebook?.pageId || ''}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      facebook: {
+                        ...(formData.facebook || { username: 'hoplogger101@gmail.com' }),
+                        pageId: e.target.value,
+                      }
+                    })
+                  }
+                  className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-sky-400 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1">
+                  Facebook Page Access Token
+                </label>
+                <input
+                  type="password"
+                  placeholder="Required for live Facebook publishing & verification"
+                  value={formData.facebook?.accessToken || ''}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      facebook: {
+                        ...(formData.facebook || { username: 'hoplogger101@gmail.com' }),
+                        accessToken: e.target.value,
+                      }
+                    })
+                  }
+                  className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-sky-400 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="bg-stone-900/70 border border-stone-800 rounded-lg p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-stone-300 font-medium">
+                  Meta blocks password logins from cloud servers. To publish & verify live to Facebook:
+                </p>
+                <button
+                  type="button"
+                  onClick={handleTestFacebook}
+                  disabled={testingFb}
+                  className="px-2.5 py-1 rounded text-[11px] font-semibold bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  {testingFb ? 'Testing...' : 'Test / Discover FB Page'}
+                </button>
+              </div>
+              <ol className="text-[11px] text-stone-400 list-decimal list-inside space-y-0.5">
+                <li>Use a Facebook Page (the same Page linked to your Instagram Business account works too).</li>
+                <li>Generate a Meta Graph API token with <code className="text-sky-300">pages_manage_posts</code> and <code className="text-sky-300">pages_read_engagement</code>.</li>
+                <li>Paste the token above and click <strong className="text-stone-200">Test / Discover FB Page</strong> to auto-fill your Page ID & Page token, then save.</li>
+              </ol>
+              {fbTestStatus && (
+                <p className={`text-[11px] font-medium pt-1 ${fbTestStatus.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {fbTestStatus.message}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Section 5: Polling Interval Settings */}
           <div className="bg-stone-950 p-4 rounded-xl border border-stone-800/80 space-y-3">
             <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5" />
-              <span>4. Background Polling Scheduler</span>
+              <span>5. Background Polling Scheduler</span>
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
@@ -448,11 +625,11 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
             </div>
           </div>
 
-          {/* Section 5: Default Social Post Tone */}
+          {/* Section 6: Default Social Post Tone */}
           <div className="bg-stone-950 p-4 rounded-xl border border-stone-800/80 space-y-3">
             <h4 className="text-xs font-bold tracking-wide text-amber-400 flex items-center gap-1.5">
               <Sliders className="w-3.5 h-3.5" />
-              <span>5. Default Social Media Post Tone</span>
+              <span>6. Default Social Media Post Tone</span>
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

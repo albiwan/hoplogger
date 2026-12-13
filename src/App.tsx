@@ -124,7 +124,10 @@ export default function App() {
       await new Promise((r) => setTimeout(r, 800));
       setActiveAgentStep(4);
 
-      // Step 4: Instagram Dispatch & Complete
+      // Step 4: Instagram & Step 5: Facebook Dispatch
+      await new Promise((r) => setTimeout(r, 500));
+      setActiveAgentStep(5);
+
       const activeTone = credentials?.content?.defaultTone || 'vibrant';
       const activeNotes = credentials?.content?.customToneNotes || '';
       const activeCheckFromDate = credentials?.polling?.checkFromDate || null;
@@ -159,7 +162,8 @@ export default function App() {
           prev.map((c) => (c.id === updatedCheckin.id ? { ...updatedCheckin, alreadyPosted: true } : c))
         );
         await fetchData();
-        showToast(`Loop finished! Posted "${updatedCheckin.beerName}" to Bluesky${updatedCheckin.photoUrl ? ' & Instagram' : ' (Instagram skipped: no photo)'}.`);
+        const fbStatus = updatedCheckin.facebookPost?.status === 'published' ? ' & Facebook' : '';
+        showToast(`Loop finished! Processed "${updatedCheckin.beerName}" for Bluesky${updatedCheckin.photoUrl ? ', Instagram' : ''}${fbStatus}.`);
       } else {
         showToast('Agent loop executed and recorded in logs.', 'info');
       }
@@ -314,7 +318,7 @@ export default function App() {
   };
 
   // Update draft text inline while reviewing before publishing
-  const handleUpdateDraftText = (checkinId: string, platform: 'bluesky' | 'instagram', value: string) => {
+  const handleUpdateDraftText = (checkinId: string, platform: 'bluesky' | 'instagram' | 'facebook', value: string) => {
     const applyPatch = (c: Checkin): Checkin => {
       if (c.id !== checkinId) return c;
       if (platform === 'bluesky') {
@@ -322,6 +326,15 @@ export default function App() {
           ...c,
           blueskyPost: {
             ...(c.blueskyPost || { status: 'draft' }),
+            text: value,
+          },
+        };
+      }
+      if (platform === 'facebook') {
+        return {
+          ...c,
+          facebookPost: {
+            ...(c.facebookPost || { status: 'draft', mediaUrl: c.photoUrl }),
             text: value,
           },
         };
@@ -366,6 +379,11 @@ export default function App() {
           instagramPost: {
             status: checkin.instagramPost?.status || (checkin.photoUrl ? 'draft' : 'skipped'),
             caption: data.result.instagramCaption,
+            mediaUrl: checkin.photoUrl,
+          },
+          facebookPost: {
+            status: checkin.facebookPost?.status || 'draft',
+            text: data.result.facebookText,
             mediaUrl: checkin.photoUrl,
           },
         };
@@ -508,16 +526,80 @@ export default function App() {
     }
   };
 
-  // Verify live post presence on Bluesky or Instagram page
-  const handleVerifyPost = async (checkin: Checkin, platform: 'bluesky' | 'instagram') => {
+  // Stage 5 Standalone: Publish & verify reviewed Facebook draft
+  const handlePublishFacebook = async (text: string, photoUrl: string | null, checkinId: string) => {
+    setIsPublishing(true);
+    try {
+      const sourceCheckin =
+        (selectedCheckin?.id === checkinId ? selectedCheckin : null) ||
+        pulledCheckins.find((c) => c.id === checkinId) ||
+        checkins.find((c) => c.id === checkinId);
+
+      const res = await fetch('/api/publish/facebook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, photoUrl, checkinId, checkin: sourceCheckin }),
+      });
+      const data = await res.json();
+
+      const applyFacebookResult = (c: Checkin): Checkin =>
+        c.id !== checkinId
+          ? c
+          : {
+              ...c,
+              alreadyPosted: data.result?.status === 'published' ? true : c.alreadyPosted,
+              facebookPost: {
+                ...(c.facebookPost || { text }),
+                text,
+                status: data.result?.status || (res.ok ? 'published' : 'failed'),
+                postedAt: data.result?.postedAt || null,
+                mediaUrl: data.result?.mediaUrl ?? photoUrl,
+                hasImage: Boolean(data.result?.hasImage),
+                postId: data.result?.postId,
+                permalink: data.result?.permalink,
+                verified: Boolean(data.result?.verified),
+                reason: data.result?.reason,
+                message: data.result?.message || data.error,
+                mode: data.result?.mode,
+              },
+            };
+
+      setSelectedCheckin((prev) => (prev ? applyFacebookResult(prev) : prev));
+      setPulledCheckins((prev) => prev.map(applyFacebookResult));
+
+      if (res.ok && data.success) {
+        const hasImg = Boolean(data.result?.hasImage);
+        showToast(
+          `Stage 5: Published to Facebook${hasImg ? ' with photo' : ''}${data.result?.verified ? ' and verified live!' : '!'}`
+        );
+        await fetchData();
+      } else {
+        showToast(data.error || 'Facebook publish could not be completed.', 'error');
+        await fetchData();
+      }
+    } catch (err: any) {
+      showToast(`Facebook publish error: ${err.message}`, 'error');
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
+  // Verify live post presence on Bluesky, Instagram, or Facebook page
+  const handleVerifyPost = async (checkin: Checkin, platform: 'bluesky' | 'instagram' | 'facebook') => {
     try {
       const payload =
         platform === 'bluesky'
           ? { platform, uri: checkin.blueskyPost?.uri }
-          : {
+          : platform === 'instagram'
+          ? {
               platform,
               mediaId: checkin.instagramPost?.mediaId,
               permalink: checkin.instagramPost?.permalink,
+            }
+          : {
+              platform,
+              postId: checkin.facebookPost?.postId,
+              permalink: checkin.facebookPost?.permalink,
             };
       const res = await fetch('/api/verify-post', {
         method: 'POST',
@@ -525,15 +607,16 @@ export default function App() {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
+      const label = platform === 'bluesky' ? 'Bluesky' : platform === 'instagram' ? 'Instagram' : 'Facebook';
       if (res.ok && data.success && data.verified) {
         showToast(
           platform === 'bluesky'
             ? `Verified live on Bluesky${data.hasImage ? ' (image confirmed)' : ''}!`
-            : 'Verified live on Instagram!'
+            : `Verified live on ${label}!`
         );
       } else {
         showToast(
-          data.error || `Could not confirm post live on ${platform === 'bluesky' ? 'Bluesky' : 'Instagram'}.`,
+          data.error || `Could not confirm post live on ${label}.`,
           'info'
         );
       }
@@ -615,6 +698,7 @@ export default function App() {
     totalCheckins: checkins.length,
     blueskyPosts: checkins.filter((c) => c.blueskyPost?.status === 'published').length,
     instagramPosts: checkins.filter((c) => c.instagramPost?.status === 'published').length,
+    facebookPosts: checkins.filter((c) => c.facebookPost?.status === 'published').length,
   };
 
   return (
@@ -663,6 +747,10 @@ export default function App() {
             if (!selectedCheckin?.photoUrl || !selectedCheckin?.instagramPost?.caption) return;
             handlePublishInstagram(selectedCheckin.instagramPost.caption, selectedCheckin.photoUrl, selectedCheckin.id);
           }}
+          onRunStageFacebook={() => {
+            if (!selectedCheckin?.facebookPost?.text) return;
+            handlePublishFacebook(selectedCheckin.facebookPost.text, selectedCheckin.photoUrl, selectedCheckin.id);
+          }}
           isPullingStage={isPullingStage}
           isGeneratingStage={isGenerating}
           isPublishingStage={isPublishing}
@@ -709,7 +797,9 @@ export default function App() {
               onUpdateDraftText={handleUpdateDraftText}
               onPublishBluesky={handlePublishBluesky}
               onPublishInstagram={handlePublishInstagram}
+              onPublishFacebook={handlePublishFacebook}
               onVerifyPost={handleVerifyPost}
+              facebookHandle={credentials?.facebook?.username || 'hoplogger101@gmail.com'}
               isGenerating={isGenerating}
               isPublishing={isPublishing}
             />
@@ -771,10 +861,11 @@ export default function App() {
             <span>· Untappd Review & Social Publisher</span>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <span>Untappd: <strong className="text-stone-300">@{credentials?.untappd?.username || 'Albiwan'}</strong></span>
             <span>Bluesky: <strong className="text-stone-300">{credentials?.bluesky?.identifier || 'hoplogger.bsky.social'}</strong></span>
             <span>Instagram: <strong className="text-stone-300">{credentials?.instagram?.username || 'hoplogger101@gmail.com'}</strong></span>
+            <span>Facebook: <strong className="text-stone-300">{credentials?.facebook?.username || 'hoplogger101@gmail.com'}</strong></span>
           </div>
         </div>
       </footer>

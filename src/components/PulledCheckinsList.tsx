@@ -131,7 +131,10 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
             const isSelected = item.id === selectedCheckinId;
             const isBlueskyPublished = item.blueskyPost?.status === 'published';
             const isInstaPublished = item.instagramPost?.status === 'published';
-            const hasDraft = Boolean(item.blueskyPost?.text || item.instagramPost?.caption);
+            const isFacebookPublished = item.facebookPost?.status === 'published';
+            const hasDraft = Boolean(
+              item.blueskyPost?.text || item.instagramPost?.caption || item.facebookPost?.text
+            );
 
             return (
               <div
@@ -202,13 +205,19 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
 
                 <div className="flex flex-wrap items-center gap-3 shrink-0 lg:pl-4">
                   <div className="text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                    {isBlueskyPublished || isInstaPublished || item.alreadyPosted ? (
+                    {isBlueskyPublished || isInstaPublished || isFacebookPublished || item.alreadyPosted ? (
                       <span className="text-emerald-400 flex items-center gap-1 font-medium">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>
                           Posted
-                          {isBlueskyPublished || isInstaPublished
-                            ? ` (${[isBlueskyPublished ? 'Bluesky' : '', isInstaPublished ? 'Instagram' : ''].filter(Boolean).join(' & ')})`
+                          {isBlueskyPublished || isInstaPublished || isFacebookPublished
+                            ? ` (${[
+                                isBlueskyPublished ? 'Bluesky' : '',
+                                isInstaPublished ? 'Instagram' : '',
+                                isFacebookPublished ? 'Facebook' : ''
+                              ]
+                                .filter(Boolean)
+                                .join(' & ')})`
                             : ''}
                         </span>
                       </span>

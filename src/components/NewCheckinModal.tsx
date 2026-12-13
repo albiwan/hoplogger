@@ -75,7 +75,7 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
                 Log / Test Untappd Check-in
               </h3>
               <p className="text-xs text-stone-400">
-                Trigger immediate AI post generation, Bluesky & Instagram publishing.
+                Trigger immediate AI post generation, Bluesky, Instagram & Facebook publishing.
               </p>
             </div>
           </div>

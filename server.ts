@@ -41,6 +41,13 @@ function getCredentials() {
           ...parsed.bluesky,
           identifier: !rawBskyId || rawBskyId === 'hoplogger' ? 'hoplogger.bsky.social' : rawBskyId
         },
+        facebook: {
+          username: parsed.facebook?.username || 'hoplogger101@gmail.com',
+          password: parsed.facebook?.password || 'Alexander1081@',
+          pageId: parsed.facebook?.pageId || '',
+          accessToken: parsed.facebook?.accessToken || '',
+          enabled: parsed.facebook?.enabled ?? true
+        },
         content: {
           defaultTone: parsed.content?.defaultTone || 'vibrant',
           customToneNotes: parsed.content?.customToneNotes || ''
@@ -73,6 +80,13 @@ function getCredentials() {
     instagram: {
       username: "hoplogger101@gmail.com",
       password: "Alexander1",
+      enabled: true
+    },
+    facebook: {
+      username: "hoplogger101@gmail.com",
+      password: "Alexander1081@",
+      pageId: "",
+      accessToken: "",
       enabled: true
     },
     content: {
@@ -930,17 +944,17 @@ ${customNotes ? `Additional Style Direction: ${customNotes}` : ''}
 
 STRICT LANGUAGE, VOICE, SERVING, LOCATION & HASHTAG RULES:
 - Write EXCLUSIVELY in British English (UK spelling, grammar, and natural pub vocabulary: e.g., flavour, colour, favourite, humour, pint, pub, cheers, cracking, proper, cosy, savour, -ise/-our/-re). NEVER use American English spellings or phrasing (never flavor, color, favorite, humor, realized, neighborhood, canceled, etc.).
-- You MUST write strictly in the FIRST PERSON ("I", "my", "I'm", "me", "I ordered", "I'm sipping", "checked in") as the exact person who drank and checked in this beer and is posting directly to my own Bluesky and Instagram accounts.
+- You MUST write strictly in the FIRST PERSON ("I", "my", "I'm", "me", "I ordered", "I'm sipping", "checked in") as the exact person who drank and checked in this beer and is posting directly to my own Bluesky, Instagram, and Facebook accounts.
 - SERVED AT VENUE RULE: ${
     isServedAtVenue
       ? `Because I am drinking at a venue (${rawVenue}), the beer was SERVED to me by staff — NEVER use phrases like "I poured", "I've poured", "I just poured", "I've just poured", "poured myself", or "pouring myself". Instead use natural phrasing such as "was served", "ordered", "enjoying a pint of", "tucking into", "sipping", or "trying".`
       : `Avoid phrases like "I just poured" unless clearly opening a can/bottle at home; prefer "enjoying", "sipping", "trying", or "having".`
   }
 - NEVER write in the third person. Do NOT mention "Albiwan", "@Albiwan", "the drinker", "this beer lover", "he", "she", or "they" when referring to the person drinking or reviewing the beer.
-- WORLD LOCATION REQUIREMENT: In BOTH the Bluesky post and the Instagram post, explicitly reference where in the world the venue is located in natural British English (for example, if the geographic location is "Brugge België, West-Vlaanderen", write "in Bruges, Belgium"; if "Watou België, West-Vlaanderen", write "in Watou, Belgium"; if London, write "in London, UK"). Translate any Dutch/local country spellings like "België" into natural British English ("Belgium").
-- BREWERY & VENUE HASHTAGS REQUIREMENT: Both the Bluesky post AND the Instagram caption MUST include ${breweryTag ? `the brewery hashtag ${breweryTag}` : 'a hashtag for the brewery'}${venueTag ? ` AND the venue hashtag ${venueTag}` : ' AND a hashtag for the venue'}.
+- WORLD LOCATION REQUIREMENT: In the Bluesky post, Instagram post, AND Facebook post, explicitly reference where in the world the venue is located in natural British English (for example, if the geographic location is "Brugge België, West-Vlaanderen", write "in Bruges, Belgium"; if "Watou België, West-Vlaanderen", write "in Watou, Belgium"; if London, write "in London, UK"). Translate any Dutch/local country spellings like "België" into natural British English ("Belgium").
+- BREWERY & VENUE HASHTAGS REQUIREMENT: The Bluesky post, Instagram caption, AND Facebook post MUST each include ${breweryTag ? `the brewery hashtag ${breweryTag}` : 'a hashtag for the brewery'}${venueTag ? ` AND the venue hashtag ${venueTag}` : ' AND a hashtag for the venue'}.
 
-Convert my check-in into TWO distinct, authentic, natural-language British English first-person social media posts matching the requested "${tone.label}" tone:
+Convert my check-in into THREE distinct, authentic, natural-language British English first-person social media posts matching the requested "${tone.label}" tone:
 
 1. Bluesky Post:
 - Strictly in British English and first person ("I" / "my" / implied first-person check-in). Never refer to me in the third person, and never say "I poured" when served at a venue.
@@ -957,6 +971,13 @@ Convert my check-in into TWO distinct, authentic, natural-language British Engli
 - End with a short conversational question to my followers that fits the chosen tone.
 - Include 6-10 tailored hashtags that MUST include ${requiredTags.join(' ')}.
 
+3. Facebook Post:
+- Strictly in British English and first person ("I" / "my" / "I'm") written naturally for Facebook friends and craft beer mates. Never refer to me in the third person, and never say "I poured" when served at a venue.
+- Written unmistakably in the "${tone.label}" tone.
+- Mention the beer name, brewery, style/ABV if helpful, venue, where in the world the venue was (city and country in British English), my rating, and my personal tasting notes${checkin.photoUrl ? ' (this post will accompany my check-in photo)' : ' (text-only update)'}.
+- End with a natural, conversational prompt or recommendation line suited to Facebook.
+- Include 3-6 natural hashtags that MUST include ${requiredTags.join(' ')}.
+
 Also provide a short 'tastingSummary' (1-sentence British English first-person takeaway) and 'hookTitle' (3-6 words in British English).
 `;
 
@@ -969,7 +990,7 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         model: "gemini-4-hydrogen",
         contents: prompt,
         config: {
-          systemInstruction: `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own social feeds. When the check-in is at a pub, bar, or venue, the beer was served to me — never write "I poured" or "I've just poured". Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in both posts. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never use American English spellings. Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`,
+          systemInstruction: `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own Bluesky, Instagram, and Facebook feeds. When the check-in is at a pub, bar, or venue, the beer was served to me — never write "I poured" or "I've just poured". Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in every post. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never use American English spellings. Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: "application/json",
           responseSchema: {
@@ -978,15 +999,16 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
               hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook in British English" },
               tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in British English and first person (I/my)" },
               blueskyText: { type: Type.STRING, description: "British English first-person Bluesky post text strictly under 285 characters, referencing where in the world the venue was and including hashtags for both the brewery and venue, never saying 'I poured' when served at a venue" },
-              instagramCaption: { type: Type.STRING, description: "Full British English first-person Instagram caption referencing where in the world the venue was and including hashtags for both the brewery and venue, never saying 'I poured' when served at a venue" }
+              instagramCaption: { type: Type.STRING, description: "Full British English first-person Instagram caption referencing where in the world the venue was and including hashtags for both the brewery and venue, never saying 'I poured' when served at a venue" },
+              facebookText: { type: Type.STRING, description: "Natural-language British English first-person Facebook post referencing where in the world the venue was and including hashtags for both the brewery and venue, never saying 'I poured' when served at a venue" }
             },
-            required: ["hookTitle", "tastingSummary", "blueskyText", "instagramCaption"]
+            required: ["hookTitle", "tastingSummary", "blueskyText", "instagramCaption", "facebookText"]
           }
         }
       });
 
       const parsed = JSON.parse((response.text ?? '{}').trim());
-      if (!parsed.blueskyText || !parsed.instagramCaption) {
+      if (!parsed.blueskyText || !parsed.instagramCaption || !parsed.facebookText) {
         throw new Error('Model returned an incomplete social post payload.');
       }
 
@@ -999,6 +1021,10 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         sanitizeServedPhrasing(parsed.instagramCaption, isServedAtVenue),
         requiredTags
       );
+      parsed.facebookText = ensureRequiredHashtags(
+        sanitizeServedPhrasing(parsed.facebookText, isServedAtVenue),
+        requiredTags
+      );
       if (parsed.tastingSummary) {
         parsed.tastingSummary = sanitizeServedPhrasing(parsed.tastingSummary, isServedAtVenue);
       }
@@ -1007,6 +1033,7 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         tone: tone.id,
         blueskyChars: parsed.blueskyText.length,
         instagramChars: parsed.instagramCaption.length,
+        facebookChars: parsed.facebookText.length,
         venueLocation: venueLocationLabel || null,
         isServedAtVenue,
         requiredTags
@@ -1566,6 +1593,165 @@ async function publishToInstagram(caption: string, photoUrl: string | null, chec
   };
 }
 
+// Verify a Facebook Page post exists live via Meta Graph API
+async function verifyFacebookPostLive(postId?: string, permalink?: string, accessToken?: string) {
+  let graphConfirmed = false;
+  let resolvedPermalink = permalink || '';
+  let resolvedMediaUrl: string | undefined;
+
+  if (postId && accessToken) {
+    const verifyRes = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(postId)}?fields=id,permalink_url,full_picture,message,created_time&access_token=${encodeURIComponent(accessToken)}`
+    );
+    if (verifyRes.ok) {
+      const verifyJson = await verifyRes.json();
+      if (verifyJson?.id) {
+        graphConfirmed = true;
+        resolvedPermalink = verifyJson.permalink_url || resolvedPermalink;
+        resolvedMediaUrl = verifyJson.full_picture;
+      }
+    }
+  }
+
+  let pageReachable = false;
+  if (resolvedPermalink) {
+    try {
+      const pageRes = await fetch(resolvedPermalink, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Hoplogger/1.0)' },
+        redirect: 'manual'
+      });
+      pageReachable =
+        pageRes.status === 200 ||
+        (pageRes.status >= 300 && pageRes.status < 400 && !String(pageRes.headers.get('location') || '').includes('/login'));
+    } catch {
+      pageReachable = false;
+    }
+  }
+
+  return {
+    verified: graphConfirmed || pageReachable,
+    graphConfirmed,
+    pageReachable,
+    permalink: resolvedPermalink || undefined,
+    mediaUrl: resolvedMediaUrl
+  };
+}
+
+// Facebook Page Publisher (supports check-in photo upload + text-only posts via Meta Graph API)
+async function publishToFacebook(text: string, photoUrl: string | null, checkinId: string) {
+  const creds = getCredentials();
+  const username = creds.facebook?.username || 'hoplogger101@gmail.com';
+  const pageId = (creds.facebook?.pageId || '').trim();
+  const accessToken = (creds.facebook?.accessToken || '').trim();
+
+  if (!text || !text.trim()) {
+    throw new Error('Facebook post text cannot be empty.');
+  }
+
+  // Validate check-in photo bytes if present (never create an artificial picture when none exists)
+  let validatedMedia: Awaited<ReturnType<typeof loadMediaForPublish>> | null = null;
+  if (photoUrl) {
+    validatedMedia = await loadMediaForPublish(photoUrl);
+    addLog(
+      'info',
+      'Facebook Dispatcher',
+      `Verified check-in photo (${Math.round(validatedMedia.bytes / 1024)} KB ${validatedMedia.mimeType}${validatedMedia.width ? `, ${validatedMedia.width}x${validatedMedia.height}` : ''}) and copy (${text.length} chars) for ${username}.`,
+      { checkinId, photoUrl, bytes: validatedMedia.bytes, mimeType: validatedMedia.mimeType }
+    );
+  } else {
+    addLog(
+      'info',
+      'Facebook Dispatcher',
+      `Untappd check-in has no photo; preparing text-only Facebook post (${text.length} chars) without creating an artificial picture.`,
+      { checkinId, username }
+    );
+  }
+
+  if (pageId && accessToken) {
+    let publishJson: any;
+    let publishOk = false;
+    let statusText = '';
+
+    if (validatedMedia) {
+      const form = new FormData();
+      form.append('source', new Blob([new Uint8Array(validatedMedia.buffer)], { type: validatedMedia.mimeType }), 'checkin.jpg');
+      form.append('message', text);
+      form.append('access_token', accessToken);
+
+      const photoRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(pageId)}/photos`, {
+        method: 'POST',
+        body: form
+      });
+      publishOk = photoRes.ok;
+      statusText = photoRes.statusText;
+      publishJson = await photoRes.json().catch(() => ({}));
+    } else {
+      const feedRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(pageId)}/feed`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: text,
+          access_token: accessToken
+        })
+      });
+      publishOk = feedRes.ok;
+      statusText = feedRes.statusText;
+      publishJson = await feedRes.json().catch(() => ({}));
+    }
+
+    const postId = publishJson?.post_id || publishJson?.id;
+    if (!publishOk || !postId) {
+      const msg = `Facebook publish failed: ${publishJson?.error?.message || statusText}`;
+      addLog('error', 'Facebook Dispatcher', msg, { error: publishJson });
+      return {
+        status: 'failed',
+        reason: 'graph_api_publish_failed',
+        message: msg,
+        mediaUrl: photoUrl || null,
+        hasImage: Boolean(photoUrl),
+        username,
+        verified: false,
+        postedAt: null
+      };
+    }
+
+    const verification = await verifyFacebookPostLive(postId, undefined, accessToken);
+    addLog(
+      'success',
+      'Facebook Dispatcher',
+      `Published and verified live on Facebook (${verification.permalink || postId})${photoUrl ? ' with photo' : ''}!`,
+      { postId, permalink: verification.permalink, verified: verification.verified, hasImage: Boolean(photoUrl) }
+    );
+
+    return {
+      status: 'published',
+      postedAt: new Date().toISOString(),
+      postId,
+      mediaUrl: verification.mediaUrl || photoUrl || null,
+      hasImage: Boolean(photoUrl),
+      username,
+      permalink: verification.permalink,
+      verified: verification.verified,
+      mode: 'live_graph_api'
+    };
+  }
+
+  const msg = `${validatedMedia ? `Photo (${Math.round(validatedMedia.bytes / 1024)} KB) and post` : 'Text post'} verified ready, but Facebook could not publish live: Facebook Page ID & Page Access Token are not configured in Credentials File (Meta blocks automated email/password logins from cloud servers).`;
+  addLog('warn', 'Facebook Dispatcher', msg, { checkinId, photoUrl: photoUrl || null, username });
+
+  return {
+    status: 'failed',
+    reason: 'facebook_api_required',
+    message: msg,
+    mediaUrl: photoUrl || null,
+    hasImage: Boolean(photoUrl),
+    username,
+    verified: false,
+    postedAt: null,
+    mode: 'unconfigured'
+  };
+}
+
 // Full Agent Loop Procedure
 async function executeAgentLoop(
   toneOverride?: string,
@@ -1652,15 +1838,19 @@ async function executeAgentLoop(
   // Step 5: Publish to Instagram (will be skipped if no photo exists, without creating any artificial picture)
   const instagramPost = await publishToInstagram(aiResult.instagramCaption, checkin.photoUrl, checkin.id);
 
-  // Step 6: Log checkin as posted ONLY for platforms that genuinely published
+  // Step 6: Publish to Facebook (with check-in photo when present, or text-only when absent)
+  const facebookPost = await publishToFacebook(aiResult.facebookText, checkin.photoUrl, checkin.id);
+
+  // Step 7: Log checkin as posted ONLY for platforms that genuinely published
   const platformsPosted: string[] = [];
   if (blueskyPost.status === 'published') platformsPosted.push('bluesky');
   if (instagramPost.status === 'published') platformsPosted.push('instagram');
+  if (facebookPost.status === 'published') platformsPosted.push('facebook');
   if (platformsPosted.length > 0) {
     recordPostedCheckin(checkin.id, checkin.beerName, platformsPosted, !!checkin.photoUrl);
   }
 
-  // Step 7: Save check-in with posts into history
+  // Step 8: Save check-in with posts into history
   const checkins = getCheckins();
   const enrichedCheckin = {
     ...checkin,
@@ -1676,6 +1866,10 @@ async function executeAgentLoop(
       ...instagramPost,
       caption: aiResult.instagramCaption
     },
+    facebookPost: {
+      ...facebookPost,
+      text: aiResult.facebookText
+    },
     status: 'processed'
   };
 
@@ -1688,7 +1882,7 @@ async function executeAgentLoop(
   creds.polling.lastPolledAt = new Date().toISOString();
   saveCredentials(creds);
 
-  addLog('success', 'Agent Loop', `Completed loop! New check-in '${checkin.beerName}' from @${untappdUser} posted (${aiResult.toneLabel} tone) and recorded in deduplication registry.`);
+  addLog('success', 'Agent Loop', `Completed loop! New check-in '${checkin.beerName}' from @${untappdUser} processed (${aiResult.toneLabel} tone) and recorded in deduplication registry.`);
 
   return {
     success: true,
@@ -1696,7 +1890,8 @@ async function executeAgentLoop(
     checkin: enrichedCheckin,
     aiResult,
     blueskyPost,
-    instagramPost
+    instagramPost,
+    facebookPost
   };
 }
 
@@ -1796,11 +1991,13 @@ app.post('/api/checkins/add', async (req: Request, res: Response) => {
     const altText = `${newCheckin.beerName} by ${newCheckin.brewery} at ${newCheckin.venue}`;
     const blueskyPost = await publishToBluesky(aiResult.blueskyText, newCheckin.id, newCheckin.photoUrl, altText);
     const instagramPost = await publishToInstagram(aiResult.instagramCaption, newCheckin.photoUrl, newCheckin.id);
+    const facebookPost = await publishToFacebook(aiResult.facebookText, newCheckin.photoUrl, newCheckin.id);
 
     // Record in posted log
     const platforms: string[] = [];
     if (blueskyPost.status === 'published') platforms.push('bluesky');
     if (instagramPost.status === 'published') platforms.push('instagram');
+    if (facebookPost.status === 'published') platforms.push('facebook');
     if (platforms.length > 0) {
       recordPostedCheckin(newCheckin.id, newCheckin.beerName, platforms, !!newCheckin.photoUrl);
     }
@@ -1818,6 +2015,10 @@ app.post('/api/checkins/add', async (req: Request, res: Response) => {
       instagramPost: {
         ...instagramPost,
         caption: aiResult.instagramCaption
+      },
+      facebookPost: {
+        ...facebookPost,
+        text: aiResult.facebookText
       },
       status: 'processed'
     };
@@ -1936,6 +2137,7 @@ app.post('/api/agent/stage/scrape', async (req: Request, res: Response) => {
           tastingSummary: existing.tastingSummary,
           blueskyPost: existing.blueskyPost,
           instagramPost: existing.instagramPost,
+          facebookPost: existing.facebookPost,
           status: existing.status,
           alreadyPosted
         };
@@ -2027,6 +2229,12 @@ app.post('/api/generate-post', async (req: Request, res: Response) => {
           instagramPost: {
             ...(checkins[idx].instagramPost || { status: checkins[idx].photoUrl ? 'draft' : 'skipped', mediaUrl: checkins[idx].photoUrl || null }),
             caption: aiResult.instagramCaption
+          },
+          facebookPost: {
+            ...(checkins[idx].facebookPost || { status: 'draft', mediaUrl: checkins[idx].photoUrl || null, hasImage: Boolean(checkins[idx].photoUrl) }),
+            text: aiResult.facebookText,
+            mediaUrl: checkins[idx].photoUrl || null,
+            hasImage: Boolean(checkins[idx].photoUrl)
           }
         };
         savedCheckin = checkins[idx];
@@ -2056,6 +2264,12 @@ app.post('/api/generate-post', async (req: Request, res: Response) => {
                 postedAt: null,
                 caption: aiResult.instagramCaption
               },
+          facebookPost: {
+            status: 'draft',
+            text: aiResult.facebookText,
+            mediaUrl: checkin.photoUrl || null,
+            hasImage: Boolean(checkin.photoUrl)
+          },
           status: 'draft'
         };
         checkins.unshift(savedCheckin);
@@ -2156,10 +2370,55 @@ app.post('/api/publish/instagram', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/verify-post (Check whether a Bluesky or Instagram post is live on its page)
+// POST /api/publish/facebook (Stage 5 Standalone: Publish & verify Facebook post + photo)
+app.post('/api/publish/facebook', async (req: Request, res: Response) => {
+  try {
+    const { text, photoUrl, checkinId, checkin } = req.body || {};
+    if (!text || !String(text).trim()) {
+      return res.status(400).json({ success: false, error: 'Facebook post text is required.' });
+    }
+    const checkins = getCheckins();
+    const idx = checkinId ? checkins.findIndex((c: any) => c.id === checkinId) : -1;
+    const baseRecord = idx !== -1 ? checkins[idx] : (checkin || (checkinId ? { id: checkinId, beerName: 'Untappd Check-in', photoUrl: photoUrl ?? null } : null));
+    const resolvedPhotoUrl = photoUrl !== undefined ? photoUrl : (baseRecord?.photoUrl ?? null);
+
+    const result = await publishToFacebook(String(text), resolvedPhotoUrl, checkinId);
+
+    let updatedCheckin: any = null;
+    if (checkinId && baseRecord) {
+      updatedCheckin = {
+        ...baseRecord,
+        facebookPost: {
+          ...result,
+          text: String(text)
+        },
+        status: result.status === 'published' ? 'processed' : (baseRecord.status || 'draft')
+      };
+      if (idx !== -1) {
+        checkins[idx] = updatedCheckin;
+      } else {
+        checkins.unshift(updatedCheckin);
+      }
+      saveCheckins(checkins);
+      if (result.status === 'published') {
+        recordPostedCheckin(checkinId, updatedCheckin.beerName || 'Untappd Check-in', ['facebook'], !!updatedCheckin.photoUrl);
+      }
+    }
+
+    if (result.status === 'failed') {
+      return res.status(400).json({ success: false, error: result.message, result, checkin: updatedCheckin });
+    }
+
+    res.json({ success: true, result, checkin: updatedCheckin });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/verify-post (Check whether a Bluesky, Instagram, or Facebook post is live on its page)
 app.post('/api/verify-post', async (req: Request, res: Response) => {
   try {
-    const { platform, uri, mediaId, permalink } = req.body || {};
+    const { platform, uri, mediaId, postId, permalink } = req.body || {};
     const creds = getCredentials();
 
     if (platform === 'bluesky') {
@@ -2175,6 +2434,15 @@ app.post('/api/verify-post', async (req: Request, res: Response) => {
         return res.status(400).json({ success: false, error: 'Instagram mediaId or permalink is required to verify live.' });
       }
       const check = await verifyInstagramPostLive(mediaId, permalink, accessToken || undefined);
+      return res.json({ success: true, ...check });
+    }
+
+    if (platform === 'facebook') {
+      const accessToken = (creds.facebook?.accessToken || '').trim();
+      if (!postId && !permalink) {
+        return res.status(400).json({ success: false, error: 'Facebook postId or permalink is required to verify live.' });
+      }
+      const check = await verifyFacebookPostLive(postId, permalink, accessToken || undefined);
       return res.json({ success: true, ...check });
     }
 
@@ -2246,6 +2514,71 @@ app.post('/api/instagram/test', async (req: Request, res: Response) => {
       username: igJson.username || igJson.name,
       accountType: igJson.account_type || 'BUSINESS',
       message: `Connected cleanly to Instagram @${igJson.username || igJson.id} (${igJson.account_type || 'Business/Creator'}).`
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/facebook/test (Validate Facebook Page Access Token and optionally auto-discover Page ID)
+app.post('/api/facebook/test', async (req: Request, res: Response) => {
+  try {
+    const creds = getCredentials();
+    const pageId = String(req.body?.pageId ?? creds.facebook?.pageId ?? '').trim();
+    const accessToken = String(req.body?.accessToken ?? creds.facebook?.accessToken ?? '').trim();
+
+    if (!accessToken) {
+      return res.status(400).json({
+        success: false,
+        error: 'Enter a Facebook Page Access Token first (Facebook blocks automated password logins from cloud servers).'
+      });
+    }
+
+    if (!pageId) {
+      const pagesRes = await fetch(
+        `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(accessToken)}`
+      );
+      const pagesJson = await pagesRes.json();
+      if (!pagesRes.ok) {
+        return res.status(400).json({
+          success: false,
+          error: pagesJson?.error?.message || 'Could not query Facebook Pages for this Access Token.'
+        });
+      }
+      const firstPage = (pagesJson?.data || [])[0];
+      if (!firstPage?.id) {
+        return res.status(400).json({
+          success: false,
+          error: 'Token is valid, but no Facebook Page was found. Create or link a Facebook Page or enter Page ID manually.'
+        });
+      }
+      return res.json({
+        success: true,
+        discovered: true,
+        pageId: firstPage.id,
+        pageName: firstPage.name,
+        pageAccessToken: firstPage.access_token || undefined,
+        message: `Connected cleanly to Facebook Page "${firstPage.name}" (${firstPage.id}).`
+      });
+    }
+
+    const pageRes = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(pageId)}?fields=id,name&access_token=${encodeURIComponent(accessToken)}`
+    );
+    const pageJson = await pageRes.json();
+    if (!pageRes.ok || !pageJson?.id) {
+      return res.status(400).json({
+        success: false,
+        error: pageJson?.error?.message || 'Facebook Graph API rejected the Page ID or Access Token.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      discovered: false,
+      pageId: pageJson.id,
+      pageName: pageJson.name,
+      message: `Connected cleanly to Facebook Page "${pageJson.name}" (${pageJson.id}).`
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });

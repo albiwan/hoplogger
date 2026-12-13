@@ -25,10 +25,12 @@ interface CheckinViewerProps {
   checkin: Checkin | null;
   defaultTone: PostTone;
   onRegenerateCopy: (checkin: Checkin, tone: PostTone, customToneNotes?: string) => Promise<void>;
-  onUpdateDraftText?: (checkinId: string, platform: 'bluesky' | 'instagram', value: string) => void;
+  onUpdateDraftText?: (checkinId: string, platform: 'bluesky' | 'instagram' | 'facebook', value: string) => void;
   onPublishBluesky: (text: string, checkinId: string) => Promise<void>;
   onPublishInstagram: (caption: string, photoUrl: string | null, checkinId: string) => Promise<void>;
-  onVerifyPost?: (checkin: Checkin, platform: 'bluesky' | 'instagram') => Promise<void>;
+  onPublishFacebook: (text: string, photoUrl: string | null, checkinId: string) => Promise<void>;
+  onVerifyPost?: (checkin: Checkin, platform: 'bluesky' | 'instagram' | 'facebook') => Promise<void>;
+  facebookHandle?: string;
   isGenerating: boolean;
   isPublishing: boolean;
 }
@@ -40,15 +42,18 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   onUpdateDraftText,
   onPublishBluesky,
   onPublishInstagram,
+  onPublishFacebook,
   onVerifyPost,
+  facebookHandle = 'hoplogger101@gmail.com',
   isGenerating,
   isPublishing,
 }) => {
-  const [activePlatform, setActivePlatform] = useState<'bluesky' | 'instagram' | 'both'>('both');
+  const [activePlatform, setActivePlatform] = useState<'all' | 'bluesky' | 'instagram' | 'facebook'>('all');
   const [selectedTone, setSelectedTone] = useState<PostTone>(checkin?.tone || defaultTone || 'vibrant');
   const [customNotes, setCustomNotes] = useState<string>(checkin?.customToneNotes || '');
   const [blueskyDraft, setBlueskyDraft] = useState<string>(checkin?.blueskyPost?.text || '');
   const [instagramDraft, setInstagramDraft] = useState<string>(checkin?.instagramPost?.caption || '');
+  const [facebookDraft, setFacebookDraft] = useState<string>(checkin?.facebookPost?.text || '');
   const [copiedType, setCopiedType] = useState<string | null>(null);
 
   useEffect(() => {
@@ -56,12 +61,14 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
     setCustomNotes(checkin?.customToneNotes || '');
     setBlueskyDraft(checkin?.blueskyPost?.text || '');
     setInstagramDraft(checkin?.instagramPost?.caption || '');
+    setFacebookDraft(checkin?.facebookPost?.text || '');
   }, [
     checkin?.id,
     checkin?.tone,
     checkin?.customToneNotes,
     checkin?.blueskyPost?.text,
     checkin?.instagramPost?.caption,
+    checkin?.facebookPost?.text,
     defaultTone
   ]);
 
@@ -230,7 +237,7 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                 Text-Only Check-in (No Photo Attached)
               </span>
               <p className="text-[11px] text-stone-400 max-w-xs">
-                No artificial image created as requested. This review is published as a clean text post on Bluesky.
+                No artificial image created as requested. This review is published as a clean text post on Bluesky & Facebook.
               </p>
               <div className="flex items-center gap-2 pt-1">
                 <span className="text-xs font-mono text-amber-400 bg-stone-900 px-2 py-0.5 rounded border border-stone-800">
@@ -313,40 +320,50 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
         {/* Right Column: AI-Generated Social Posts (7 Cols) */}
         <div className="lg:col-span-7 flex flex-col space-y-4">
           {/* Platform Tab Selector */}
-          <div className="bg-stone-900 border border-stone-800 p-1.5 rounded-xl flex items-center justify-between">
-            <div className="flex items-center gap-1">
+          <div className="bg-stone-900 border border-stone-800 p-1.5 rounded-xl flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1">
               <button
-                onClick={() => setActivePlatform('both')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
-                  activePlatform === 'both'
+                onClick={() => setActivePlatform('all')}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  activePlatform === 'all'
                     ? 'bg-amber-400 text-stone-950'
                     : 'text-stone-300 hover:text-white hover:bg-stone-800'
                 }`}
               >
-                Side-by-Side (Both)
+                All Platforms (3)
               </button>
               <button
                 onClick={() => setActivePlatform('bluesky')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
                   activePlatform === 'bluesky'
                     ? 'bg-blue-500 text-white'
                     : 'text-stone-300 hover:text-white hover:bg-stone-800'
                 }`}
               >
                 <span>Bluesky</span>
-                <span className="text-[10px] bg-blue-600/60 px-1 py-0.2 rounded font-mono">
+                <span className="text-[10px] bg-blue-600/60 px-1 py-0.2 rounded font-mono tabular-nums">
                   {blueskyChars}/300
                 </span>
               </button>
               <button
                 onClick={() => setActivePlatform('instagram')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
                   activePlatform === 'instagram'
                     ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white'
                     : 'text-stone-300 hover:text-white hover:bg-stone-800'
                 }`}
               >
                 <span>Instagram</span>
+              </button>
+              <button
+                onClick={() => setActivePlatform('facebook')}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
+                  activePlatform === 'facebook'
+                    ? 'bg-sky-600 text-white'
+                    : 'text-stone-300 hover:text-white hover:bg-stone-800'
+                }`}
+              >
+                <span>Facebook</span>
               </button>
             </div>
 
@@ -363,7 +380,7 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
           {/* Social Posts Display Container */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1">
             {/* 1. Bluesky Post Box */}
-            {(activePlatform === 'both' || activePlatform === 'bluesky') && (
+            {(activePlatform === 'all' || activePlatform === 'bluesky') && (
               <div
                 className={`bg-stone-900 border border-stone-800 rounded-xl p-5 flex flex-col justify-between shadow-sm ${
                   activePlatform === 'bluesky' ? 'md:col-span-2' : ''
@@ -511,7 +528,7 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
             )}
 
             {/* 2. Instagram Post Box */}
-            {(activePlatform === 'both' || activePlatform === 'instagram') && (
+            {(activePlatform === 'all' || activePlatform === 'instagram') && (
               <div
                 className={`bg-stone-900 border border-stone-800 rounded-xl p-5 flex flex-col justify-between shadow-sm ${
                   activePlatform === 'instagram' ? 'md:col-span-2' : ''
@@ -681,6 +698,165 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                         : checkin.instagramPost?.status === 'published'
                         ? 'Re-post Instagram (Stage 4)'
                         : 'Post to Instagram (Stage 4)'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 3. Facebook Post Box */}
+            {(activePlatform === 'all' || activePlatform === 'facebook') && (
+              <div className="md:col-span-2 bg-stone-900 border border-stone-800 rounded-xl p-5 flex flex-col justify-between shadow-sm">
+                <div>
+                  {/* Platform Brand Lockup */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-800">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-full bg-sky-500/20 text-sky-400 flex items-center justify-center font-bold text-xs">
+                        f
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-bold text-stone-100 flex items-center gap-1.5">
+                          <span>Facebook Post</span>
+                          <span className="text-[10px] text-sky-400 font-mono font-normal">
+                            {facebookHandle}
+                          </span>
+                        </h4>
+                        <span className="text-[11px] text-stone-400">
+                          {checkin.facebookPost?.status === 'published'
+                            ? checkin.facebookPost?.verified
+                              ? 'Published & verified live on Facebook'
+                              : 'Published to Facebook'
+                            : checkin.facebookPost?.status === 'failed'
+                            ? 'Not published · Graph API Page token required'
+                            : facebookDraft
+                            ? 'Stage 2 Draft · Edit or review before posting'
+                            : 'Run Stage 2 to generate draft'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <span className="text-[11px] font-mono tabular-nums text-stone-400">
+                      {checkin.photoUrl ? 'Photo + Post' : 'Text-only post'} · {facebookDraft.length} chars
+                    </span>
+                  </div>
+
+                  {/* Facebook Post Card Content */}
+                  <div className="my-4 bg-stone-950 border border-stone-800 rounded-lg p-4 space-y-3">
+                    <div className="flex items-center justify-between text-xs text-stone-400">
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-full bg-sky-600 flex items-center justify-center text-[11px] font-bold text-white">
+                          H
+                        </div>
+                        <div>
+                          <span className="font-semibold text-stone-200 block leading-tight">Hoplogger</span>
+                          <span className="text-[10px] text-stone-400">{checkin.venue}{checkin.venueLocation ? ` · ${checkin.venueLocation}` : ''}</span>
+                        </div>
+                      </div>
+                      <span className="text-[11px] text-stone-400">{facebookHandle}</span>
+                    </div>
+
+                    <textarea
+                      rows={4}
+                      value={facebookDraft}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFacebookDraft(val);
+                        onUpdateDraftText?.(checkin.id, 'facebook', val);
+                      }}
+                      placeholder="Run Stage 2 (Generate Drafts) to create natural-language Facebook copy for review..."
+                      aria-label="Facebook post draft text"
+                      className="w-full bg-stone-900/60 border border-stone-800 focus:border-sky-400 focus:outline-none rounded-md p-3 font-sans text-xs sm:text-sm text-stone-200 placeholder-stone-500 leading-relaxed resize-y"
+                    />
+
+                    {checkin.photoUrl ? (
+                      <div className="rounded-lg overflow-hidden border border-stone-800 bg-stone-900">
+                        <img
+                          src={checkin.photoUrl}
+                          alt={`${checkin.beerName} attached for Facebook`}
+                          referrerPolicy="no-referrer"
+                          className="w-full max-h-64 object-cover"
+                        />
+                        <div className="px-3 py-1.5 text-[11px] text-stone-400 flex items-center justify-between border-t border-stone-800">
+                          <span>Untappd photo attached for Facebook upload</span>
+                          {checkin.facebookPost?.hasImage && (
+                            <span className="text-emerald-400 font-medium">Uploaded</span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-stone-400">
+                        Text-only post (no Untappd photo attached; no artificial picture created).
+                      </p>
+                    )}
+
+                    {checkin.facebookPost?.status === 'failed' && checkin.facebookPost?.message && (
+                      <div className="text-xs text-rose-200 bg-rose-950/40 border border-rose-800/60 rounded-md p-2.5 leading-relaxed">
+                        {checkin.facebookPost.message}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Facebook Actions */}
+                <div className="pt-3 border-t border-stone-800 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => copyToClipboard(facebookDraft, 'facebook')}
+                      disabled={!facebookDraft}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium text-stone-300 hover:text-white hover:bg-stone-800 transition-colors flex items-center gap-1.5 border border-stone-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {copiedType === 'facebook' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span className="text-emerald-400">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy Post</span>
+                        </>
+                      )}
+                    </button>
+
+                    {(checkin.facebookPost?.postId || checkin.facebookPost?.permalink) && onVerifyPost && (
+                      <button
+                        type="button"
+                        onClick={() => onVerifyPost(checkin, 'facebook')}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-sky-300 hover:text-sky-200 hover:bg-stone-800 transition-colors border border-stone-800 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Check Live
+                      </button>
+                    )}
+
+                    {checkin.facebookPost?.permalink && (
+                      <a
+                        href={checkin.facebookPost.permalink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-emerald-400 hover:text-emerald-300 flex items-center gap-1 whitespace-nowrap shrink-0"
+                      >
+                        <span>View Post</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  <button
+                    onClick={() =>
+                      onPublishFacebook(
+                        facebookDraft,
+                        checkin.photoUrl,
+                        checkin.id
+                      )
+                    }
+                    disabled={isPublishing || !facebookDraft.trim()}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>
+                      {checkin.facebookPost?.status === 'published'
+                        ? 'Re-post Facebook (Stage 5)'
+                        : 'Post to Facebook (Stage 5)'}
                     </span>
                   </button>
                 </div>
