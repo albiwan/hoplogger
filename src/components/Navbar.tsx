@@ -10,6 +10,7 @@ interface NavbarProps {
   isDarkMode: boolean;
   onToggleTheme: () => void;
   untappdUser: string;
+  pendingBlueskyComments?: number;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -21,6 +22,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   isDarkMode,
   onToggleTheme,
   untappdUser,
+  pendingBlueskyComments = 0,
 }) => {
   return (
     <header className="sticky top-0 z-40 w-full bg-stone-900/95 dark:bg-stone-950/95 backdrop-blur border-b border-stone-800 text-stone-100">
@@ -52,6 +54,21 @@ export const Navbar: React.FC<NavbarProps> = ({
             }`}
           >
             Live Review & Post
+          </button>
+          <button
+            onClick={() => setActiveTab('bluesky')}
+            className={`whitespace-nowrap shrink-0 transition-colors pb-0.5 border-b-2 flex items-center gap-1.5 ${
+              activeTab === 'bluesky'
+                ? 'text-blue-400 border-blue-400 font-semibold'
+                : 'text-stone-300 hover:text-white border-transparent'
+            }`}
+          >
+            <span>Bluesky Replies</span>
+            {pendingBlueskyComments > 0 && (
+              <span className="text-[10px] font-mono tabular-nums bg-blue-500/20 text-blue-300 px-1.5 py-0.2 rounded">
+                {pendingBlueskyComments}
+              </span>
+            )}
           </button>
           <button
             onClick={() => setActiveTab('history')}

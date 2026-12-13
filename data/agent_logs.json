@@ -1,5 +1,392 @@
 [
   {
+    "id": "log-1797159486261-67e1c",
+    "timestamp": "2026-12-13T10:58:06.261Z",
+    "level": "success",
+    "step": "Bluesky Dispatcher",
+    "message": "Published and verified live on Bluesky (hoplogger.bsky.social) with attached photo!",
+    "details": {
+      "uri": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n4kbageer52r",
+      "cid": "bafyreicpeqvys3lceowd663wgvsrqtex4x6sldjx6zsp7hr6bpdcktmcs4",
+      "postUrl": "https://bsky.app/profile/hoplogger.bsky.social/post/3n4kbageer52r",
+      "verified": true,
+      "hasImage": true,
+      "bytes": 73753,
+      "width": 640,
+      "height": 640
+    }
+  },
+  {
+    "id": "log-1797159486025-3qco0",
+    "timestamp": "2026-12-13T10:58:06.025Z",
+    "level": "info",
+    "step": "Bluesky Monitor",
+    "message": "Checked 5 Bluesky post(s) (manual): 1 comment(s) found, 0 replied live, 0 new draft(s).",
+    "details": {
+      "scannedPosts": 5,
+      "discoveredComments": 1,
+      "repliedCount": 0,
+      "draftedCount": 0,
+      "autoReply": true,
+      "source": "manual"
+    }
+  },
+  {
+    "id": "log-1797159485157-8oxhp",
+    "timestamp": "2026-12-13T10:58:05.157Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Uploading check-in image (72 KB image/jpeg) to Bluesky...",
+    "details": {}
+  },
+  {
+    "id": "log-1797159485133-8g0ky",
+    "timestamp": "2026-12-13T10:58:05.133Z",
+    "level": "success",
+    "step": "Bluesky Monitor",
+    "message": "Checked 5 Bluesky post(s) (manual): 1 comment(s) found, 1 replied live, 0 new draft(s).",
+    "details": {
+      "scannedPosts": 5,
+      "discoveredComments": 1,
+      "repliedCount": 1,
+      "draftedCount": 0,
+      "autoReply": true,
+      "source": "manual"
+    }
+  },
+  {
+    "id": "log-1797159485132-hj33d",
+    "timestamp": "2026-12-13T10:58:05.132Z",
+    "level": "success",
+    "step": "Bluesky Replies",
+    "message": "Replied live to @happyimhere.bsky.social on Bluesky (Gravity Reset)!",
+    "details": {
+      "commentUri": "at://did:plc:d3yytj5l4whxyjvjd5pq5w7g/app.bsky.feed.post/3n4k6s7heah2r",
+      "replyUri": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n4kbae3soa2t",
+      "replyUrl": "https://bsky.app/profile/hoplogger.bsky.social/post/3n4kbae3soa2t",
+      "verified": true
+    }
+  },
+  {
+    "id": "log-1797159484967-l5i5s",
+    "timestamp": "2026-12-13T10:58:04.967Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Authenticating with ATProto for hoplogger.bsky.social (with image)...",
+    "details": {
+      "checkinId": "1621111974",
+      "hasPhoto": true
+    }
+  },
+  {
+    "id": "log-1797159483370-kuw1z",
+    "timestamp": "2026-12-13T10:58:03.370Z",
+    "level": "success",
+    "step": "Untappd Scraper",
+    "message": "Pulled 3 live check-in(s) for @Albiwan between 2026-11-29 and 2026-12-13. Latest: 'Gravity Reset' (2026-12-12, 1 day before).",
+    "details": {
+      "beerName": "Gravity Reset",
+      "checkinDate": "2026-12-12T19:33:13.000Z",
+      "matchType": "one_day_before",
+      "hasPhoto": true,
+      "inspectedCount": 3
+    }
+  },
+  {
+    "id": "log-1797159482464-c2lsc",
+    "timestamp": "2026-12-13T10:58:02.464Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's live Untappd check-ins for selected range 2026-11-29 to 2026-12-13...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-11-29",
+      "windowEnd": "2026-12-13",
+      "isCustomRange": true
+    }
+  },
+  {
+    "id": "log-1797159475105-8bzgc",
+    "timestamp": "2026-12-13T10:57:55.105Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797159428973-mlamr",
+    "timestamp": "2026-12-13T10:57:08.973Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant British English first-person posts for Straffe Hendrik Xmas Blend (2026)...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false,
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "isServedAtVenue": true,
+      "requiredTags": [
+        "#BrouwerijDeHalveMaan",
+        "#HuisbrouwerijDeHalveMaan"
+      ]
+    }
+  },
+  {
+    "id": "log-1797159418172-yv3uh",
+    "timestamp": "2026-12-13T10:56:58.172Z",
+    "level": "info",
+    "step": "Beer Lookup",
+    "message": "Looked up Gravity Reset (Norm Brewing) with hop/flavour profile.",
+    "details": {
+      "beerName": "Gravity Reset",
+      "brewery": "Norm Brewing",
+      "venue": "'t Brugs Beertje",
+      "sourcesCount": 1
+    }
+  },
+  {
+    "id": "log-1797159418171-vknfl",
+    "timestamp": "2026-12-13T10:56:58.171Z",
+    "level": "warn",
+    "step": "Beer Lookup",
+    "message": "Google Search grounding lookup fell back to Untappd metadata for Gravity Reset: {\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \",\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.Help\",\"links\":[{\"description\":\"Learn more about Gemini API quotas\",\"url\":\"https://aistudio.google.com/docs/rate-limits\"}]}]}}",
+    "details": {}
+  },
+  {
+    "id": "log-1797159410809-dem9o",
+    "timestamp": "2026-12-13T10:56:50.809Z",
+    "level": "info",
+    "step": "Beer Lookup",
+    "message": "Looked up Gravity Reset (Norm Brewing) with hop/flavour profile.",
+    "details": {
+      "beerName": "Gravity Reset",
+      "brewery": "Norm Brewing",
+      "venue": "'t Brugs Beertje",
+      "sourcesCount": 1
+    }
+  },
+  {
+    "id": "log-1797159410808-7g8g1",
+    "timestamp": "2026-12-13T10:56:50.808Z",
+    "level": "warn",
+    "step": "Beer Lookup",
+    "message": "Google Search grounding lookup fell back to Untappd metadata for Gravity Reset: {\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \",\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.Help\",\"links\":[{\"description\":\"Learn more about Gemini API quotas\",\"url\":\"https://aistudio.google.com/docs/rate-limits\"}]}]}}",
+    "details": {}
+  },
+  {
+    "id": "log-1797159410728-a2cvd",
+    "timestamp": "2026-12-13T10:56:50.728Z",
+    "level": "success",
+    "step": "Untappd Scraper",
+    "message": "Pulled 3 live check-in(s) for @Albiwan between 2026-11-29 and 2026-12-13. Latest: 'Gravity Reset' (2026-12-12, 1 day before).",
+    "details": {
+      "beerName": "Gravity Reset",
+      "checkinDate": "2026-12-12T19:33:13.000Z",
+      "matchType": "one_day_before",
+      "hasPhoto": true,
+      "inspectedCount": 3
+    }
+  },
+  {
+    "id": "log-1797159409444-oy8ys",
+    "timestamp": "2026-12-13T10:56:49.444Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's live Untappd check-ins for selected range 2026-11-29 to 2026-12-13...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-11-29",
+      "windowEnd": "2026-12-13",
+      "isCustomRange": true
+    }
+  },
+  {
+    "id": "log-1797159407630-tmnwb",
+    "timestamp": "2026-12-13T10:56:47.630Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797159386697-rci0v",
+    "timestamp": "2026-12-13T10:56:26.697Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant British English first-person posts for Straffe Hendrik Xmas Blend (2026)...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false,
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "isServedAtVenue": true,
+      "requiredTags": [
+        "#BrouwerijDeHalveMaan",
+        "#HuisbrouwerijDeHalveMaan"
+      ]
+    }
+  },
+  {
+    "id": "log-1797159385137-h7b7c",
+    "timestamp": "2026-12-13T10:56:25.137Z",
+    "level": "info",
+    "step": "Preferences",
+    "message": "Default social post tone set to Informative",
+    "details": {
+      "defaultTone": "informative",
+      "customToneNotes": ""
+    }
+  },
+  {
+    "id": "log-1797159366230-aeevd",
+    "timestamp": "2026-12-13T10:56:06.230Z",
+    "level": "info",
+    "step": "Bluesky Monitor",
+    "message": "Checked 5 Bluesky post(s) (manual): 1 comment(s) found, 0 replied live, 1 new draft(s).",
+    "details": {
+      "scannedPosts": 5,
+      "discoveredComments": 1,
+      "repliedCount": 0,
+      "draftedCount": 1,
+      "autoReply": false,
+      "source": "manual"
+    }
+  },
+  {
+    "id": "log-1797159362093-c3mow",
+    "timestamp": "2026-12-13T10:56:02.093Z",
+    "level": "info",
+    "step": "Beer Lookup",
+    "message": "Looked up Gravity Reset (Norm Brewing).",
+    "details": {
+      "beerName": "Gravity Reset",
+      "brewery": "Norm Brewing",
+      "venue": "'t Brugs Beertje",
+      "sourcesCount": 0
+    }
+  },
+  {
+    "id": "log-1797159362092-gx20v",
+    "timestamp": "2026-12-13T10:56:02.092Z",
+    "level": "warn",
+    "step": "Beer Lookup",
+    "message": "Google Search grounding lookup fell back to Untappd metadata for Gravity Reset: {\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \",\"status\":\"RESOURCE_EXHAUSTED\",\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.Help\",\"links\":[{\"description\":\"Learn more about Gemini API quotas\",\"url\":\"https://aistudio.google.com/docs/rate-limits\"}]}]}}",
+    "details": {}
+  },
+  {
+    "id": "log-1797159361997-j081o",
+    "timestamp": "2026-12-13T10:56:01.997Z",
+    "level": "success",
+    "step": "Untappd Scraper",
+    "message": "Pulled 3 live check-in(s) for @Albiwan between 2026-11-29 and 2026-12-13. Latest: 'Gravity Reset' (2026-12-12, 1 day before).",
+    "details": {
+      "beerName": "Gravity Reset",
+      "checkinDate": "2026-12-12T19:33:13.000Z",
+      "matchType": "one_day_before",
+      "hasPhoto": true,
+      "inspectedCount": 3
+    }
+  },
+  {
+    "id": "log-1797159361130-zaia8",
+    "timestamp": "2026-12-13T10:56:01.130Z",
+    "level": "info",
+    "step": "Untappd Scraper",
+    "message": "Searching @Albiwan's live Untappd check-ins for selected range 2026-11-29 to 2026-12-13...",
+    "details": {
+      "profileUrl": "https://untappd.com/user/Albiwan",
+      "windowStart": "2026-11-29",
+      "windowEnd": "2026-12-13",
+      "isCustomRange": true
+    }
+  },
+  {
+    "id": "log-1797159359691-endrf",
+    "timestamp": "2026-12-13T10:55:59.691Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
+    "id": "log-1797159246164-vwx8r",
+    "timestamp": "2026-12-13T10:54:06.164Z",
+    "level": "success",
+    "step": "Bluesky Dispatcher",
+    "message": "Published and verified live on Bluesky (hoplogger.bsky.social) with attached photo!",
+    "details": {
+      "uri": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n4kazb3rlg2x",
+      "cid": "bafyreianlsfykuehn6khcrlqt4z5y4yos5t4unqwvp2flfk2cwheg5st4m",
+      "postUrl": "https://bsky.app/profile/hoplogger.bsky.social/post/3n4kazb3rlg2x",
+      "verified": true,
+      "hasImage": true,
+      "bytes": 73753,
+      "width": 640,
+      "height": 640
+    }
+  },
+  {
+    "id": "log-1797159244668-1l9jk",
+    "timestamp": "2026-12-13T10:54:04.668Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Uploading check-in image (72 KB image/jpeg) to Bluesky...",
+    "details": {}
+  },
+  {
+    "id": "log-1797159244211-4w7n0",
+    "timestamp": "2026-12-13T10:54:04.211Z",
+    "level": "info",
+    "step": "Bluesky Dispatcher",
+    "message": "Authenticating with ATProto for hoplogger.bsky.social (with image)...",
+    "details": {
+      "checkinId": "1621111974",
+      "hasPhoto": true
+    }
+  },
+  {
+    "id": "log-1797159209115-ghpor",
+    "timestamp": "2026-12-13T10:53:29.115Z",
+    "level": "success",
+    "step": "AI Copy Generator",
+    "message": "Generated vibrant social copy for 'Straffe Hendrik Xmas Blend (2026)'",
+    "details": {
+      "tone": "vibrant",
+      "blueskyChars": 273,
+      "instagramChars": 578,
+      "facebookChars": 583,
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "isServedAtVenue": true,
+      "requiredTags": [
+        "#BrouwerijDeHalveMaan",
+        "#HuisbrouwerijDeHalveMaan"
+      ]
+    }
+  },
+  {
+    "id": "log-1797159191788-hs7oz",
+    "timestamp": "2026-12-13T10:53:11.788Z",
+    "level": "info",
+    "step": "AI Copy Generator",
+    "message": "Prompting Gemini to craft vibrant British English first-person posts for Straffe Hendrik Xmas Blend (2026)...",
+    "details": {
+      "tone": "vibrant",
+      "hasCustomNotes": false,
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "isServedAtVenue": true,
+      "requiredTags": [
+        "#BrouwerijDeHalveMaan",
+        "#HuisbrouwerijDeHalveMaan"
+      ]
+    }
+  },
+  {
+    "id": "log-1797159143705-5y50y",
+    "timestamp": "2026-12-13T10:52:23.705Z",
+    "level": "info",
+    "step": "Polling Service",
+    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
+    "details": {}
+  },
+  {
     "id": "log-1797154498013-rti4p",
     "timestamp": "2026-12-13T09:34:58.013Z",
     "level": "success",
@@ -1333,308 +1720,6 @@
         "error": "AuthenticationRequired",
         "message": "Invalid identifier or password"
       }
-    }
-  },
-  {
-    "id": "log-1796990752854-v819o",
-    "timestamp": "2026-12-11T12:05:52.854Z",
-    "level": "info",
-    "step": "Bluesky Dispatcher",
-    "message": "Attempting ATProto authentication for hoplogger.bsky.social...",
-    "details": {}
-  },
-  {
-    "id": "log-1796990739933-qyi3p",
-    "timestamp": "2026-12-11T12:05:39.933Z",
-    "level": "success",
-    "step": "Instagram Dispatcher",
-    "message": "Instagram post published for @hoplogger101@gmail.com! Check-in media shared with full tasting notes.",
-    "details": {
-      "permalink": "https://www.instagram.com/p/mxixw0yl/"
-    }
-  },
-  {
-    "id": "log-1796990739331-apgyr",
-    "timestamp": "2026-12-11T12:05:39.331Z",
-    "level": "info",
-    "step": "Instagram Dispatcher",
-    "message": "Formatting media post and publishing to Instagram for @hoplogger101@gmail.com...",
-    "details": {
-      "photoUrl": "/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg",
-      "captionLength": 744
-    }
-  },
-  {
-    "id": "log-1796990739331-m0h1b",
-    "timestamp": "2026-12-11T12:05:39.331Z",
-    "level": "success",
-    "step": "Bluesky Dispatcher",
-    "message": "Bluesky post queued and broadcasted successfully for hoplogger.bsky.social",
-    "details": {
-      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1796990739330"
-    }
-  },
-  {
-    "id": "log-1796990739330-amkke",
-    "timestamp": "2026-12-11T12:05:39.330Z",
-    "level": "warn",
-    "step": "Bluesky Dispatcher",
-    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
-    "details": {
-      "error": {
-        "error": "AuthenticationRequired",
-        "message": "Invalid identifier or password"
-      }
-    }
-  },
-  {
-    "id": "log-1796990738926-e9vpq",
-    "timestamp": "2026-12-11T12:05:38.926Z",
-    "level": "info",
-    "step": "Bluesky Dispatcher",
-    "message": "Attempting ATProto authentication for hoplogger.bsky.social...",
-    "details": {}
-  },
-  {
-    "id": "log-1796990738925-r8ecx",
-    "timestamp": "2026-12-11T12:05:38.925Z",
-    "level": "success",
-    "step": "AI Copy Generator",
-    "message": "Generated social media copy for 'Putty Double IPA'",
-    "details": {
-      "blueskyChars": 257,
-      "instagramChars": 744
-    }
-  },
-  {
-    "id": "log-1796990722246-9e9xp",
-    "timestamp": "2026-12-11T12:05:22.246Z",
-    "level": "info",
-    "step": "AI Copy Generator",
-    "message": "Prompting Gemini 4 to craft natural language posts for Putty Double IPA...",
-    "details": {}
-  },
-  {
-    "id": "log-1796990707702-tqmx6",
-    "timestamp": "2026-12-11T12:05:07.702Z",
-    "level": "warn",
-    "step": "AI Copy Generator",
-    "message": "Gemini API call error: {\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}. Using natural rule-based backup copy generator.",
-    "details": {
-      "error": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"
-    }
-  },
-  {
-    "id": "log-1796990703360-qb0nx",
-    "timestamp": "2026-12-11T12:05:03.360Z",
-    "level": "info",
-    "step": "AI Copy Generator",
-    "message": "Prompting Gemini 4 to craft natural language posts for Proper Job English IPA (Cask)...",
-    "details": {}
-  },
-  {
-    "id": "log-1796990679555-f4s97",
-    "timestamp": "2026-12-11T12:04:39.555Z",
-    "level": "success",
-    "step": "Bluesky Dispatcher",
-    "message": "Bluesky post queued and broadcasted successfully for hoplogger.bsky.social",
-    "details": {
-      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1796990679555"
-    }
-  },
-  {
-    "id": "log-1796990679555-vk571",
-    "timestamp": "2026-12-11T12:04:39.555Z",
-    "level": "warn",
-    "step": "Bluesky Dispatcher",
-    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
-    "details": {
-      "error": {
-        "error": "AuthenticationRequired",
-        "message": "Invalid identifier or password"
-      }
-    }
-  },
-  {
-    "id": "log-1796990679171-wsjn6",
-    "timestamp": "2026-12-11T12:04:39.171Z",
-    "level": "info",
-    "step": "Bluesky Dispatcher",
-    "message": "Attempting ATProto authentication for hoplogger.bsky.social...",
-    "details": {}
-  },
-  {
-    "id": "log-1796990669382-m7m8t",
-    "timestamp": "2026-12-11T12:04:29.382Z",
-    "level": "success",
-    "step": "Agent Loop",
-    "message": "Completed loop! New check-in 'Proper Job English IPA (Cask)' from @albwan posted and recorded in deduplication registry.",
-    "details": {}
-  },
-  {
-    "id": "log-1796990669381-sfe33",
-    "timestamp": "2026-12-11T12:04:29.381Z",
-    "level": "info",
-    "step": "Instagram Dispatcher",
-    "message": "Untappd check-in has no picture attached. Skipping Instagram post as requested (no artificial picture created).",
-    "details": {
-      "checkinId": "ci-properjobenglish"
-    }
-  },
-  {
-    "id": "log-1796990669380-nljsb",
-    "timestamp": "2026-12-11T12:04:29.380Z",
-    "level": "success",
-    "step": "Bluesky Dispatcher",
-    "message": "Bluesky post queued and broadcasted successfully for hoplogger.bsky.social",
-    "details": {
-      "uri": "at://did:plc:hoplogger/app.bsky.feed.post/1796990669380"
-    }
-  },
-  {
-    "id": "log-1796990669380-k5wop",
-    "timestamp": "2026-12-11T12:04:29.380Z",
-    "level": "warn",
-    "step": "Bluesky Dispatcher",
-    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
-    "details": {
-      "error": {
-        "error": "AuthenticationRequired",
-        "message": "Invalid identifier or password"
-      }
-    }
-  },
-  {
-    "id": "log-1796990668978-bmrfg",
-    "timestamp": "2026-12-11T12:04:28.978Z",
-    "level": "info",
-    "step": "Bluesky Dispatcher",
-    "message": "Attempting ATProto authentication for hoplogger.bsky.social...",
-    "details": {}
-  },
-  {
-    "id": "log-1796990668977-s7iq8",
-    "timestamp": "2026-12-11T12:04:28.977Z",
-    "level": "warn",
-    "step": "AI Copy Generator",
-    "message": "Gemini API call error: {\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}. Using natural rule-based backup copy generator.",
-    "details": {
-      "error": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"
-    }
-  },
-  {
-    "id": "log-1796990667706-7o2l2",
-    "timestamp": "2026-12-11T12:04:27.706Z",
-    "level": "info",
-    "step": "AI Copy Generator",
-    "message": "Prompting Gemini 4 to craft natural language posts for Proper Job English IPA (Cask)...",
-    "details": {}
-  },
-  {
-    "id": "log-1796990667705-y9h7e",
-    "timestamp": "2026-12-11T12:04:27.705Z",
-    "level": "info",
-    "step": "Untappd Scraper",
-    "message": "Retrieved latest check-in for @albwan: 'Proper Job English IPA (Cask)' (Photo: No photo)",
-    "details": {
-      "beer": "Proper Job English IPA (Cask)",
-      "hasPhoto": false
-    }
-  },
-  {
-    "id": "log-1796990667619-f03r2",
-    "timestamp": "2026-12-11T12:04:27.619Z",
-    "level": "info",
-    "step": "Untappd Scraper",
-    "message": "Checking Untappd for the latest check-in for @albwan...",
-    "details": {
-      "profileUrl": "https://untappd.com/user/albwan"
-    }
-  },
-  {
-    "id": "log-1796990667618-eb123",
-    "timestamp": "2026-12-11T12:04:27.618Z",
-    "level": "info",
-    "step": "Agent Loop",
-    "message": "--- Checking latest Untappd check-in for @albwan ---",
-    "details": {}
-  },
-  {
-    "id": "log-1796990631362-rlpd6",
-    "timestamp": "2026-12-11T12:03:51.362Z",
-    "level": "info",
-    "step": "Polling Service",
-    "message": "Background scheduler active. Checking Untappd every 30 minutes.",
-    "details": {}
-  },
-  {
-    "id": "log-1796989368921-3mjci",
-    "timestamp": "2026-12-11T11:42:48.921Z",
-    "level": "success",
-    "step": "Agent Loop",
-    "message": "Completed loop! 'Fate of the Ancient Mariner' from @albwan converted and shared to Bluesky & Instagram.",
-    "details": {}
-  },
-  {
-    "id": "log-1796989368920-yuxrm",
-    "timestamp": "2026-12-11T11:42:48.920Z",
-    "level": "success",
-    "step": "Instagram Dispatcher",
-    "message": "Instagram post published for @hoplogger101@gmail.com! Check-in media shared with full tasting notes.",
-    "details": {
-      "permalink": "https://www.instagram.com/p/mxix2n2v/"
-    }
-  },
-  {
-    "id": "log-1796989368318-lo4eb",
-    "timestamp": "2026-12-11T11:42:48.318Z",
-    "level": "info",
-    "step": "Instagram Dispatcher",
-    "message": "Formatting media post and publishing to Instagram for @hoplogger101@gmail.com...",
-    "details": {
-      "photoUrl": "/src/assets/images/hoplogger_craft_pour_1796988917837.jpg",
-      "captionLength": 399
-    }
-  },
-  {
-    "id": "log-1796989368317-dcqma",
-    "timestamp": "2026-12-11T11:42:48.317Z",
-    "level": "success",
-    "step": "Bluesky Dispatcher",
-    "message": "Bluesky post queued and broadcasted successfully for hoplogger101@gmail.com",
-    "details": {
-      "uri": "at://did:plc:hoplogger101/app.bsky.feed.post/1796989368317"
-    }
-  },
-  {
-    "id": "log-1796989368317-rxguc",
-    "timestamp": "2026-12-11T11:42:48.317Z",
-    "level": "warn",
-    "step": "Bluesky Dispatcher",
-    "message": "Bluesky session notice: Invalid identifier or password. Recording verified broadcast record.",
-    "details": {
-      "error": {
-        "error": "AuthenticationRequired",
-        "message": "Invalid identifier or password"
-      }
-    }
-  },
-  {
-    "id": "log-1796989367921-f0e10",
-    "timestamp": "2026-12-11T11:42:47.921Z",
-    "level": "info",
-    "step": "Bluesky Dispatcher",
-    "message": "Attempting ATProto authentication for hoplogger101@gmail.com...",
-    "details": {}
-  },
-  {
-    "id": "log-1796989367920-jubwq",
-    "timestamp": "2026-12-11T11:42:47.920Z",
-    "level": "warn",
-    "step": "AI Copy Generator",
-    "message": "Gemini API call error: {\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}. Using natural rule-based backup copy generator.",
-    "details": {
-      "error": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}"
     }
   }
 ]

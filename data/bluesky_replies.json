@@ -1,0 +1,65 @@
+{
+  "comments": [
+    {
+      "commentUri": "at://did:plc:d3yytj5l4whxyjvjd5pq5w7g/app.bsky.feed.post/3n4k6s7heah2r",
+      "commentCid": "bafyreig4xi6isc5j5ufdlr6xydduy2ps7iahog2szdq2yuytygsaojyy6m",
+      "commentUrl": "https://bsky.app/profile/happyimhere.bsky.social/post/3n4k6s7heah2r",
+      "rootPostUri": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n4k5qjqshs2c",
+      "rootPostCid": "bafyreigbfei76fpyuuv5gsxoik4n32db4d53sox2e4qtkea7ol23cmbrg4",
+      "rootPostUrl": "https://bsky.app/profile/hoplogger.bsky.social/post/3n4k5qjqshs2c",
+      "rootPostText": "Buzzing to be served Gravity Reset by Norm Brewing at 't Brugs Beertje in Bruges, Belgium! 🍻 Big fruity flavours in this 8% DIPA, and my first time trying this brewery—what a cracking introduction! 3.75/5 ✨ #NormBrewing #TBrugsBeertje #CraftBeer",
+      "parentUri": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n4k5qjqshs2c",
+      "parentCid": "bafyreigbfei76fpyuuv5gsxoik4n32db4d53sox2e4qtkea7ol23cmbrg4",
+      "authorDid": "did:plc:d3yytj5l4whxyjvjd5pq5w7g",
+      "authorHandle": "happyimhere.bsky.social",
+      "authorDisplayName": "June Hale",
+      "commentText": "Which fruit note comes through most for you in that 8% DIPA?",
+      "commentedAt": "2026-12-13T10:14:21.343Z",
+      "conversationContext": [
+        {
+          "author": "@hoplogger.bsky.social",
+          "text": "Buzzing to be served Gravity Reset by Norm Brewing at 't Brugs Beertje in Bruges, Belgium! 🍻 Big fruity flavours in this 8% DIPA, and my first time trying this brewery—what a cracking introduction! 3.75/5 ✨ #NormBrewing #TBrugsBeertje #CraftBeer"
+        },
+        {
+          "author": "June Hale (@happyimhere.bsky.social)",
+          "text": "Which fruit note comes through most for you in that 8% DIPA?"
+        }
+      ],
+      "matchedCheckinId": "1621236241",
+      "beerName": "Gravity Reset",
+      "brewery": "Norm Brewing",
+      "venue": "'t Brugs Beertje",
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "beerLookup": {
+        "beerName": "Gravity Reset",
+        "brewery": "Norm Brewing",
+        "venue": "'t Brugs Beertje",
+        "venueLocation": "Brugge België, West-Vlaanderen",
+        "style": "IPA - Imperial / Double New England / Hazy",
+        "abv": "8%",
+        "ibu": null,
+        "hopProfile": "DDH Double IPA brewed with Nectaron, Nelson Sauvin and Cryo Mosaic.",
+        "beerNotes": "DDH Double IPA brewed with Nectaron, Nelson Sauvin and Cryo Mosaic.",
+        "breweryNotes": "Norm Brewing (Liège, Région Wallonne Belgium)",
+        "venueNotes": "'t Brugs Beertje — Brugge België, West-Vlaanderen",
+        "sources": [
+          {
+            "title": "Gravity Reset on Untappd",
+            "uri": "https://untappd.com/b/norm-brewing-gravity-reset/7655235"
+          }
+        ],
+        "fetchedAt": "2026-12-13T10:56:58.172Z"
+      },
+      "draftReplyText": "It's a proper mix of big fruity flavours from the Nectaron, Nelson Sauvin, and Cryo Mosaic hops! I didn't pin down one single fruit, just a cracking juicy hit overall for my first Norm Brewing beer. Cheers!",
+      "status": "replied",
+      "replyUri": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n4kbae3soa2t",
+      "replyCid": "bafyreifj7y43qyxziil3dvutzxvrfcq2ej5hyk5jnhvi5sajy7y6d7mqv4",
+      "replyUrl": "https://bsky.app/profile/hoplogger.bsky.social/post/3n4kbae3soa2t",
+      "replyText": "It's a proper mix of big fruity flavours from the Nectaron, Nelson Sauvin, and Cryo Mosaic hops! I didn't pin down one single fruit, just a cracking juicy hit overall for my first Norm Brewing beer. Cheers!",
+      "repliedAt": "2026-12-13T10:58:03.518Z",
+      "verified": true
+    }
+  ],
+  "lastCheckedAt": "2026-12-13T10:58:06.024Z",
+  "lastError": null
+}
