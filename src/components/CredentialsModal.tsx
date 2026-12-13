@@ -398,6 +398,28 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
 
               <div>
                 <label className="text-xs font-medium text-stone-300 block mb-1">
+                  Meta App ID
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 1724047239230562"
+                  value={formData.instagram.metaAppId || ''}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      instagram: { ...formData.instagram, metaAppId: e.target.value },
+                      facebook: {
+                        ...(formData.facebook || { username: 'hoplogger101@gmail.com' }),
+                        metaAppId: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-pink-400 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1">
                   Instagram Business / Creator User ID (Graph API)
                 </label>
                 <input
@@ -414,7 +436,7 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
                 />
               </div>
 
-              <div>
+              <div className="sm:col-span-2">
                 <label className="text-xs font-medium text-stone-300 block mb-1">
                   Meta Graph API Access Token
                 </label>
@@ -448,7 +470,7 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
               </div>
               <ol className="text-[11px] text-stone-400 list-decimal list-inside space-y-0.5">
                 <li>Switch your Instagram account to a free <strong className="text-stone-200">Business or Creator</strong> account and link it to a Facebook Page.</li>
-                <li>Generate a Meta Graph API token with <code className="text-pink-300">instagram_basic</code>, <code className="text-pink-300">instagram_content_publish</code>, and <code className="text-pink-300">pages_read_engagement</code>.</li>
+                <li>Generate a Meta Graph API token with <code className="text-pink-300">instagram_basic</code>, <code className="text-pink-300">instagram_content_publish</code>, <code className="text-pink-300">pages_show_list</code>, and <code className="text-pink-300">pages_read_engagement</code>.</li>
                 <li>Paste the token above and click <strong className="text-stone-200">Test / Discover IG Connection</strong> to auto-fill your IG User ID, then save.</li>
               </ol>
               {igTestStatus && (

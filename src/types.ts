@@ -16,6 +16,7 @@ export interface BlueskyCredentials {
 export interface InstagramCredentials {
   username: string;
   password?: string;
+  metaAppId?: string;
   igUserId?: string;
   accessToken?: string;
   enabled?: boolean;
@@ -24,6 +25,7 @@ export interface InstagramCredentials {
 export interface FacebookCredentials {
   username: string;
   password?: string;
+  metaAppId?: string;
   pageId?: string;
   accessToken?: string;
   enabled?: boolean;

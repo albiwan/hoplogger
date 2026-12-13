@@ -72,9 +72,18 @@ function getCredentials() {
           ...parsed.bluesky,
           identifier: !rawBskyId || rawBskyId === 'hoplogger' ? 'hoplogger.bsky.social' : rawBskyId
         },
+        instagram: {
+          username: parsed.instagram?.username || 'hoplogger101@gmail.com',
+          password: parsed.instagram?.password || 'Alexander1081@',
+          metaAppId: parsed.instagram?.metaAppId || '',
+          igUserId: parsed.instagram?.igUserId || '',
+          accessToken: parsed.instagram?.accessToken || '',
+          enabled: parsed.instagram?.enabled ?? true
+        },
         facebook: {
           username: parsed.facebook?.username || 'hoplogger101@gmail.com',
           password: parsed.facebook?.password || 'Alexander1081@',
+          metaAppId: parsed.facebook?.metaAppId || parsed.instagram?.metaAppId || '',
           pageId: parsed.facebook?.pageId || '',
           accessToken: parsed.facebook?.accessToken || '',
           enabled: parsed.facebook?.enabled ?? true
@@ -1445,9 +1454,10 @@ async function verifyInstagramPostLive(mediaId?: string, permalink?: string, acc
   let resolvedPermalink = permalink || '';
   let resolvedMediaUrl: string | undefined;
 
+  const graphHost = /^IG/i.test(accessToken || '') ? 'https://graph.instagram.com' : 'https://graph.facebook.com';
   if (mediaId && accessToken) {
     const verifyRes = await fetch(
-      `https://graph.facebook.com/v21.0/${encodeURIComponent(mediaId)}?fields=id,permalink,media_url,media_type,caption,timestamp&access_token=${encodeURIComponent(accessToken)}`
+      `${graphHost}/v21.0/${encodeURIComponent(mediaId)}?fields=id,permalink,media_url,media_type,caption,timestamp&access_token=${encodeURIComponent(accessToken)}`
     );
     if (verifyRes.ok) {
       const verifyJson = await verifyRes.json();
@@ -1515,6 +1525,7 @@ async function publishToInstagram(caption: string, photoUrl: string | null, chec
 
   // Step 2: Official Instagram Graph API publishing + live page verification
   if (igUserId && accessToken) {
+    const graphHost = /^IG/i.test(accessToken) ? 'https://graph.instagram.com' : 'https://graph.facebook.com';
     if (!/^https?:\/\//i.test(photoUrl)) {
       const msg = 'Instagram Graph API requires a publicly reachable https:// image URL.';
       addLog('error', 'Instagram Dispatcher', msg, { photoUrl });
@@ -1528,7 +1539,7 @@ async function publishToInstagram(caption: string, photoUrl: string | null, chec
       };
     }
 
-    const createContainerRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media`, {
+    const createContainerRes = await fetch(`${graphHost}/v21.0/${encodeURIComponent(igUserId)}/media`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1555,7 +1566,7 @@ async function publishToInstagram(caption: string, photoUrl: string | null, chec
     // Wait briefly for container processing
     for (let i = 0; i < 8; i++) {
       const statusRes = await fetch(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(creationId)}?fields=status_code,status&access_token=${encodeURIComponent(accessToken)}`
+        `${graphHost}/v21.0/${encodeURIComponent(creationId)}?fields=status_code,status&access_token=${encodeURIComponent(accessToken)}`
       );
       if (statusRes.ok) {
         const statusJson = await statusRes.json();
@@ -1576,7 +1587,7 @@ async function publishToInstagram(caption: string, photoUrl: string | null, chec
       await new Promise((r) => setTimeout(r, 1200));
     }
 
-    const publishRes = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media_publish`, {
+    const publishRes = await fetch(`${graphHost}/v21.0/${encodeURIComponent(igUserId)}/media_publish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2510,7 +2521,7 @@ app.post('/api/verify-post', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/instagram/test (Validate Meta Graph API token and optionally auto-discover IG User ID)
+// POST /api/instagram/test (Validate Meta Graph API token, inspect granted permissions, and auto-discover IG User ID)
 app.post('/api/instagram/test', async (req: Request, res: Response) => {
   try {
     const creds = getCredentials();
@@ -2521,6 +2532,31 @@ app.post('/api/instagram/test', async (req: Request, res: Response) => {
       return res.status(400).json({
         success: false,
         error: 'Enter a Meta Graph API Access Token first (Instagram blocks password logins from cloud servers).'
+      });
+    }
+
+    const isInstagramLoginToken = /^IG/i.test(accessToken);
+
+    // Support direct Instagram API with Instagram Login tokens (IGAA... / IGQV...)
+    if (isInstagramLoginToken && !igUserId) {
+      const igMeRes = await fetch(
+        `https://graph.instagram.com/v21.0/me?fields=id,user_id,username,account_type&access_token=${encodeURIComponent(accessToken)}`
+      );
+      const igMeJson = await igMeRes.json();
+      if (!igMeRes.ok || !(igMeJson?.user_id || igMeJson?.id)) {
+        return res.status(400).json({
+          success: false,
+          error: igMeJson?.error?.message || 'Could not authenticate this Instagram Login token.'
+        });
+      }
+      const resolvedId = igMeJson.user_id || igMeJson.id;
+      return res.json({
+        success: true,
+        discovered: true,
+        igUserId: resolvedId,
+        username: igMeJson.username || resolvedId,
+        accountType: igMeJson.account_type || 'BUSINESS',
+        message: `Connected cleanly to Instagram @${igMeJson.username || resolvedId} (${igMeJson.account_type || 'Business/Creator'}).`
       });
     }
 
@@ -2538,9 +2574,28 @@ app.post('/api/instagram/test', async (req: Request, res: Response) => {
       }
       const linkedPage = (pagesJson?.data || []).find((p: any) => p?.instagram_business_account?.id);
       if (!linkedPage) {
+        // Inspect /me and /me/permissions to tell the user exactly which permissions are granted vs missing
+        const [meRes, permRes] = await Promise.all([
+          fetch(`https://graph.facebook.com/v21.0/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`),
+          fetch(`https://graph.facebook.com/v21.0/me/permissions?access_token=${encodeURIComponent(accessToken)}`)
+        ]);
+        const meJson = await meRes.json().catch(() => ({}));
+        const permJson = await permRes.json().catch(() => ({}));
+        const granted = Array.isArray(permJson?.data)
+          ? permJson.data.filter((p: any) => p.status === 'granted').map((p: any) => p.permission)
+          : [];
+        const needed = ['instagram_basic', 'instagram_content_publish', 'pages_show_list', 'pages_read_engagement'];
+        const missing = needed.filter((n) => !granted.includes(n));
+
+        const detail = missing.length > 0
+          ? `Token is valid for Facebook user "${meJson?.name || 'Unknown'}" (${meJson?.id || 'N/A'}), currently granting [${granted.join(', ') || 'none'}]. Missing required permissions to discover/post to Instagram: ${missing.join(', ')}. Regenerate the token in Meta Graph API Explorer with those permissions checked and your Facebook Page selected.`
+          : 'Token is valid, but no Instagram Business/Creator account linked to a Facebook Page was found. Link Instagram to a Facebook Page or enter IG User ID manually.';
+
         return res.status(400).json({
           success: false,
-          error: 'Token is valid, but no Instagram Business/Creator account linked to a Facebook Page was found. Link Instagram to a Facebook Page or enter IG User ID manually.'
+          grantedPermissions: granted,
+          missingPermissions: missing,
+          error: detail
         });
       }
       const igAcc = linkedPage.instagram_business_account;
@@ -2554,8 +2609,9 @@ app.post('/api/instagram/test', async (req: Request, res: Response) => {
       });
     }
 
+    const graphHost = isInstagramLoginToken ? 'https://graph.instagram.com' : 'https://graph.facebook.com';
     const igRes = await fetch(
-      `https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}?fields=id,username,name,account_type&access_token=${encodeURIComponent(accessToken)}`
+      `${graphHost}/v21.0/${encodeURIComponent(igUserId)}?fields=id,username,name,account_type&access_token=${encodeURIComponent(accessToken)}`
     );
     const igJson = await igRes.json();
     if (!igRes.ok || !igJson?.id) {
@@ -2605,9 +2661,23 @@ app.post('/api/facebook/test', async (req: Request, res: Response) => {
       }
       const firstPage = (pagesJson?.data || [])[0];
       if (!firstPage?.id) {
+        const permRes = await fetch(
+          `https://graph.facebook.com/v21.0/me/permissions?access_token=${encodeURIComponent(accessToken)}`
+        );
+        const permJson = await permRes.json().catch(() => ({}));
+        const granted = Array.isArray(permJson?.data)
+          ? permJson.data.filter((p: any) => p.status === 'granted').map((p: any) => p.permission)
+          : [];
+        const needed = ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement'];
+        const missing = needed.filter((n) => !granted.includes(n));
         return res.status(400).json({
           success: false,
-          error: 'Token is valid, but no Facebook Page was found. Create or link a Facebook Page or enter Page ID manually.'
+          grantedPermissions: granted,
+          missingPermissions: missing,
+          error:
+            missing.length > 0
+              ? `Token currently grants [${granted.join(', ') || 'none'}], but is missing: ${missing.join(', ')}. Select those permissions in Meta Graph API Explorer and choose your Facebook Page.`
+              : 'Token is valid, but no Facebook Page was found. Create or link a Facebook Page or enter Page ID manually.'
         });
       }
       return res.json({
