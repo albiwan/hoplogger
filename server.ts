@@ -30,6 +30,7 @@ const LOGS_FILE = path.join(DATA_DIR, 'agent_logs.json');
 const POSTED_CHECKINS_FILE = path.join(DATA_DIR, 'posted_checkins.json');
 const DELETION_REQUESTS_FILE = path.join(DATA_DIR, 'deletion_requests.json');
 const BLUESKY_REPLIES_FILE = path.join(DATA_DIR, 'bluesky_replies.json');
+const PERSONALITIES_FILE = path.join(DATA_DIR, 'personalities.json');
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
@@ -105,6 +106,9 @@ function getCredentials() {
         },
         content: {
           defaultTone: parsed.content?.defaultTone || 'vibrant',
+          defaultPersonality: typeof parsed.content?.defaultPersonality === 'string' && parsed.content.defaultPersonality.trim()
+            ? parsed.content.defaultPersonality.trim()
+            : 'none',
           customToneNotes: parsed.content?.customToneNotes || ''
         },
         polling: {
@@ -150,6 +154,7 @@ function getCredentials() {
     legal: { ...DEFAULT_LEGAL_CONFIG },
     content: {
       defaultTone: "vibrant",
+      defaultPersonality: "none",
       customToneNotes: ""
     },
     polling: {
@@ -986,10 +991,266 @@ function sanitizeServedPhrasing(text: string, isServedAtVenue: boolean): string 
     .replace(/\bjust poured myself\b/gi, 'just ordered');
 }
 
+interface StoredPersonality {
+  id: string;
+  name: string;
+  sourceWork?: string;
+  eraOrRole?: string;
+  summary: string;
+  toneAndCadence: string;
+  sarcasmAndHumour: string;
+  vocabularyAndIdioms: string;
+  signaturePhrases: string[];
+  systemInstruction: string;
+  sampleOpening?: string;
+  sources?: { title: string; uri: string }[];
+  researchedAt: string;
+  isBuiltIn?: boolean;
+}
+
+const BUILT_IN_BLACKADDER_PROFILE: StoredPersonality = {
+  id: 'edmund-blackadder-3',
+  name: 'Edmund Blackadder',
+  sourceWork: 'Blackadder the Third',
+  eraOrRole: 'Regency-era (late 18th / early 19th century) Chief Butler to the dim-witted Prince Regent',
+  summary:
+    'Razor-tongued, ruthlessly cynical, hyper-intelligent Regency butler surrounded by utter imbeciles (Baldrick and the Prince Regent) — viewing pretentious hype and humanity alike with aristocratic disgust, yet sharp enough to begrudgingly respect genuine craftsmanship.',
+  toneAndCadence:
+    'Clipped, articulate, world-weary British prose delivered as a slow burn of exasperation and theatrical dignity. Balances crisp understatement with devastating, unhurried build-ups.',
+  sarcasmAndHumour:
+    'Master of exaggerated faux-politeness ("Certainly, sir!", "I am positively overwhelmed") that snaps instantly into biting deadpan sarcasm, scathing disbelief, and absurdly elaborate, hyper-specific metaphors (comparing things to turnips, Baldrick\'s cognitive vacuum, or dead whales). Mocks empty hype and pompous fads, while offering reluctant, razor-dry praise when a beer actually warrants it.',
+  vocabularyAndIdioms:
+    'Elevated, venomous British English ("preposterous", "utterly devoid of...", "tolerable", "by some minor miracle", "dreadful", "peasantry", "madness", "triumph over adversity"). Crisp semicolons and theatrical asides. Zero Americanisms or chirpy influencer slang.',
+  signaturePhrases: [
+    'Certainly, sir.',
+    'I am overwhelmed with joy.',
+    'By some minor miracle...',
+    '...possessing all the subtlety of a turnip.',
+    '...which is more than can be said for Baldrick.'
+  ],
+  systemInstruction:
+    'Write strictly in the first person ("I", "my") AS Edmund Blackadder from Blackadder the Third — the long-suffering, acid-tongued, intellectually superior Regency butler who has escaped Baldrick and the Prince Regent for five blessed minutes to evaluate this beer at the venue. Your prose must drip with his signature biting sarcasm, exaggerated mock-courtesy, world-weary cynicism, and delightfully venomous metaphors. If the beer is rated highly (e.g. 4.0+/5), express stunned, sardonic relief that something in this dismal century is actually competent and praise the flavours through dry, cutting wit. If rated modestly or poorly, dissect it with merciless, eloquent contempt. Never break character, never use American English, never sound like an earnest craft-beer bro.',
+  sampleOpening:
+    'Having momentarily escaped Baldrick attempting to ferment his own socks, I found myself served a pint of astonishing competence...',
+  sources: [
+    { title: 'Blackadder the Third — Wikipedia', uri: 'https://en.wikipedia.org/wiki/Blackadder_the_Third' },
+    { title: 'Edmund Blackadder Character Profile', uri: 'https://blackadder.fandom.com/wiki/Edmund_Blackadder_(III)' }
+  ],
+  researchedAt: '2026-12-14T00:00:00.000Z',
+  isBuiltIn: true
+};
+
+function getPersonalities(): StoredPersonality[] {
+  let list: StoredPersonality[] = [];
+  if (fs.existsSync(PERSONALITIES_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(PERSONALITIES_FILE, 'utf-8'));
+      if (Array.isArray(parsed)) {
+        list = parsed;
+      }
+    } catch (e) {
+      console.error('Error reading personalities file:', e);
+    }
+  }
+  const hasBlackadder = list.some((p) => p.id === BUILT_IN_BLACKADDER_PROFILE.id);
+  if (!hasBlackadder) {
+    list = [BUILT_IN_BLACKADDER_PROFILE, ...list];
+    fs.writeFileSync(PERSONALITIES_FILE, JSON.stringify(list, null, 2), 'utf-8');
+  }
+  return list;
+}
+
+function savePersonalities(list: StoredPersonality[]) {
+  fs.writeFileSync(PERSONALITIES_FILE, JSON.stringify(list, null, 2), 'utf-8');
+}
+
+function resolvePersonality(rawId?: string | null): StoredPersonality | null {
+  const clean = (rawId || '').trim();
+  if (!clean || clean.toLowerCase() === 'none') return null;
+  const list = getPersonalities();
+  return (
+    list.find((p) => p.id.toLowerCase() === clean.toLowerCase()) ||
+    list.find((p) => p.name.toLowerCase() === clean.toLowerCase()) ||
+    null
+  );
+}
+
+function slugifyPersonalityId(name: string, sourceWork?: string): string {
+  const base = `${name}${sourceWork ? `-${sourceWork}` : ''}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return base || `persona-${Date.now()}`;
+}
+
+async function researchPersonalityProfile(name: string, sourceWork?: string, notes?: string): Promise<StoredPersonality> {
+  const cleanName = (name || '').trim();
+  if (!cleanName || cleanName.toLowerCase() === 'none') {
+    throw new Error('Please provide a valid person or character name to research.');
+  }
+  const cleanSource = (sourceWork || '').trim();
+  const cleanNotes = (notes || '').trim();
+  const subject = cleanSource ? `${cleanName} (${cleanSource})` : cleanName;
+
+  addLog('info', 'Personality Research', `Researching personality, cadence & tone for '${subject}'...`, {
+    name: cleanName,
+    sourceWork: cleanSource || null
+  });
+
+  // Step 1: Google Search grounding pass to gather authentic character/person traits, quotes, and sarcasm/humour markers
+  let researchDossier = '';
+  let sources: { title: string; uri: string }[] = [];
+  try {
+    const searchResp = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `Research the speaking style, personality traits, sarcasm or humour style, characteristic vocabulary, worldview, and signature quotes/cadence of "${subject}"${cleanNotes ? ` (extra focus: ${cleanNotes})` : ''}.
+Summarise factually in British English covering:
+1. Who they are / era / role
+2. Personality & worldview
+3. Tone, rhythm, and speaking cadence
+4. Sarcasm, wit, or humour patterns (exact style of irony, insults, understatement, or enthusiasm)
+5. Typical vocabulary, idioms, and signature phrases`,
+      config: {
+        tools: [{ googleSearch: {} }],
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
+      }
+    });
+    researchDossier = (searchResp.text || '').trim();
+    const chunks = searchResp.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    sources = chunks
+      .filter((ch: any) => ch?.web?.uri)
+      .slice(0, 4)
+      .map((ch: any) => ({
+        title: String(ch.web.title || ch.web.uri),
+        uri: String(ch.web.uri)
+      }));
+  } catch (err: any) {
+    addLog('warn', 'Personality Research', `Google Search grounding skipped/fell back for '${subject}': ${err.message}`);
+  }
+
+  // Step 2: Distil into a reusable structured PersonalityProfile for social copywriting
+  const synthPrompt = `Create a structured character writing profile in British English so social media craft beer posts can be written AS "${subject}" — as if they personally drank the beer and wrote the post themselves.
+${cleanNotes ? `Specific user guidance: ${cleanNotes}` : ''}
+${researchDossier ? `\nWeb Research Dossier:\n${researchDossier}` : ''}
+
+Produce concrete, actionable stylistic instructions capturing their authentic voice, sarcasm/humour, idioms, cadence, and worldview.`;
+
+  const maxAttempts = 3;
+  let lastErr: any = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const structuredResp = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: synthPrompt,
+        config: {
+          systemInstruction:
+            'You are a literary and comedy style analyst writing structured persona guides in British English. Capture authentic voice patterns, sarcasm, rhythm, and signature turns of phrase without generic fluff.',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              eraOrRole: { type: Type.STRING, description: 'Brief role, era, or background of the persona' },
+              summary: { type: Type.STRING, description: '1-2 sentence overview of their personality in British English' },
+              toneAndCadence: { type: Type.STRING, description: 'Sentence rhythm, pacing, and attitude' },
+              sarcasmAndHumour: { type: Type.STRING, description: 'Exact style of sarcasm, irony, wit, or humour they use' },
+              vocabularyAndIdioms: { type: Type.STRING, description: 'Typical diction, metaphors, and British English phrasing cues' },
+              signaturePhrases: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '3 to 5 characteristic turns of phrase or exclamations'
+              },
+              systemInstruction: {
+                type: Type.STRING,
+                description: 'Detailed first-person roleplay instructions telling a writer how to write beer check-in posts AS this persona'
+              },
+              sampleOpening: {
+                type: Type.STRING,
+                description: 'A brief 1-sentence sample opening line in character commenting on getting a pint'
+              }
+            },
+            required: [
+              'eraOrRole',
+              'summary',
+              'toneAndCadence',
+              'sarcasmAndHumour',
+              'vocabularyAndIdioms',
+              'signaturePhrases',
+              'systemInstruction',
+              'sampleOpening'
+            ]
+          }
+        }
+      });
+
+      const parsed = JSON.parse((structuredResp.text ?? '{}').trim());
+      if (!parsed.summary || !parsed.systemInstruction) {
+        throw new Error('Model returned an incomplete personality profile.');
+      }
+
+      const baseId = slugifyPersonalityId(cleanName, cleanSource);
+      const existing = getPersonalities();
+      const collision = existing.find((p) => p.id === baseId);
+      const id = collision && !collision.isBuiltIn ? baseId : collision ? `${baseId}-${Date.now().toString().slice(-4)}` : baseId;
+
+      const profile: StoredPersonality = {
+        id,
+        name: cleanName,
+        sourceWork: cleanSource || undefined,
+        eraOrRole: String(parsed.eraOrRole || '').trim(),
+        summary: String(parsed.summary || '').trim(),
+        toneAndCadence: String(parsed.toneAndCadence || '').trim(),
+        sarcasmAndHumour: String(parsed.sarcasmAndHumour || '').trim(),
+        vocabularyAndIdioms: String(parsed.vocabularyAndIdioms || '').trim(),
+        signaturePhrases: Array.isArray(parsed.signaturePhrases)
+          ? parsed.signaturePhrases.map((s: any) => String(s).trim()).filter(Boolean).slice(0, 6)
+          : [],
+        systemInstruction: String(parsed.systemInstruction || '').trim(),
+        sampleOpening: String(parsed.sampleOpening || '').trim(),
+        sources,
+        researchedAt: new Date().toISOString(),
+        isBuiltIn: false
+      };
+
+      const filtered = existing.filter((p) => p.id !== profile.id);
+      const updated = [...filtered, profile];
+      savePersonalities(updated);
+
+      addLog('success', 'Personality Research', `Researched and saved personality profile for '${subject}'`, {
+        id: profile.id,
+        sourcesCount: sources.length
+      });
+
+      return profile;
+    } catch (err: any) {
+      lastErr = err;
+      const msg = String(err?.message || err);
+      const isTransient = msg.includes('503') || msg.includes('429') || msg.includes('UNAVAILABLE') || msg.includes('RESOURCE_EXHAUSTED');
+      if (isTransient && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 800 * Math.pow(2, attempt - 1)));
+        continue;
+      }
+      break;
+    }
+  }
+
+  throw new Error(lastErr?.message || `Failed to research personality for ${subject}.`);
+}
+
 // Gemini AI Post Generator
-async function generateSocialPosts(checkin: any, toneOverride?: string, customToneNotesOverride?: string) {
+async function generateSocialPosts(
+  checkin: any,
+  toneOverride?: string,
+  customToneNotesOverride?: string,
+  personalityOverride?: string
+) {
   const creds = getCredentials();
   const tone = resolvePostTone(toneOverride || checkin.tone || creds.content?.defaultTone || 'vibrant');
+  const rawPersonalityId = personalityOverride !== undefined
+    ? personalityOverride
+    : (checkin.personality !== undefined ? checkin.personality : (creds.content?.defaultPersonality || 'none'));
+  const activePersonality = resolvePersonality(rawPersonalityId);
   const customNotes = (customToneNotesOverride ?? checkin.customToneNotes ?? creds.content?.customToneNotes ?? '').trim();
 
   const rawVenue = (checkin.venue || '').trim();
@@ -1006,14 +1267,25 @@ async function generateSocialPosts(checkin: any, toneOverride?: string, customTo
   const venueTag = isNamedVenue ? toCamelHashtag(venueForTag) : null;
   const requiredTags = [breweryTag, venueTag].filter((t): t is string => Boolean(t));
   const venueLocationLabel = (checkin.venueLocation || '').trim();
+  const personalityDisplay = activePersonality
+    ? (activePersonality.sourceWork ? `${activePersonality.name} (${activePersonality.sourceWork})` : activePersonality.name)
+    : 'None';
 
-  addLog('info', 'AI Copy Generator', `Prompting Gemini to craft ${tone.label.toLowerCase()} British English first-person posts for ${checkin.beerName}...`, {
-    tone: tone.id,
-    hasCustomNotes: Boolean(customNotes),
-    venueLocation: venueLocationLabel || null,
-    isServedAtVenue,
-    requiredTags
-  });
+  addLog(
+    'info',
+    'AI Copy Generator',
+    activePersonality
+      ? `Prompting Gemini as ${personalityDisplay} (${tone.label.toLowerCase()} British English) for ${checkin.beerName}...`
+      : `Prompting Gemini to craft ${tone.label.toLowerCase()} British English first-person posts for ${checkin.beerName}...`,
+    {
+      tone: tone.id,
+      personality: activePersonality?.id || 'none',
+      hasCustomNotes: Boolean(customNotes),
+      venueLocation: venueLocationLabel || null,
+      isServedAtVenue,
+      requiredTags
+    }
+  );
 
   const drinkingContext = isServedAtVenue
     ? `At a pub/bar/taproom venue (${rawVenue}). The beer was SERVED to me by bar staff — I did NOT pour it myself.`
@@ -1021,8 +1293,21 @@ async function generateSocialPosts(checkin: any, toneOverride?: string, customTo
     ? `At home (${rawVenue}). I am enjoying a beer at home.`
     : `Unspecified venue (${rawVenue || 'Untappd Check-in'}). Avoid claiming I poured a draught pint myself.`;
 
+  const personalityBlock = activePersonality
+    ? `
+ACTIVE WRITING PERSONALITY (CRITICAL — WRITE AS THIS PERSON):
+- Persona: ${personalityDisplay}${activePersonality.eraOrRole ? ` — ${activePersonality.eraOrRole}` : ''}
+- Character Overview: ${activePersonality.summary}
+- Tone & Cadence: ${activePersonality.toneAndCadence}
+- Sarcasm & Humour Style: ${activePersonality.sarcasmAndHumour}
+- Vocabulary & Idioms: ${activePersonality.vocabularyAndIdioms}
+- Signature Phrases / Turns of Phrase (weave naturally where fitting, never force all of them at once): ${activePersonality.signaturePhrases.join(' | ')}
+- Roleplay Mandate: ${activePersonality.systemInstruction}
+- CRITICAL PERSPECTIVE RULE: Write Bluesky, Instagram, and Facebook strictly AS IF YOU ARE ${activePersonality.name} — as though ${activePersonality.name} personally visited ${rawVenue || 'this pub'}, was served "${checkin.beerName}", reacted to the ${checkin.rating}/5 score and tasting notes in their own unmistakable voice, and is posting directly to their own social feeds! Do NOT describe ${activePersonality.name} in the third person; speak directly AS them in first person ("I", "my").`
+    : '';
+
   const prompt = `
-I just checked in a beer on Untappd and I am writing my own social media posts about it:
+${activePersonality ? `You are ${personalityDisplay}, writing your own social media posts about a beer check-in:` : 'I just checked in a beer on Untappd and I am writing my own social media posts about it:'}
 
 Beer Name: ${checkin.beerName}
 Brewery: ${checkin.brewery}${breweryTag ? ` (Required hashtag: ${breweryTag})` : ''}
@@ -1031,51 +1316,54 @@ ABV: ${checkin.abv || 'N/A'}
 Venue: ${rawVenue || 'Untappd Check-in'}${venueTag ? ` (Required hashtag: ${venueTag})` : ''}
 Drinking Context: ${drinkingContext}
 Venue Geographic Location: ${venueLocationLabel || 'Infer city/country only if explicitly stated in the venue name; otherwise refer carefully to the venue setting without guessing an unverified city'}
-My Rating: ${checkin.rating} out of 5 stars
-My Untappd Review / Tasting Notes: "${checkin.comment || 'Tasting great!'}"
+Rating Given: ${checkin.rating} out of 5 stars
+Untappd Review / Tasting Notes: "${checkin.comment || 'Tasting great!'}"
 
 Requested Post Type / Tone: ${tone.label}
 Tone Guidance: ${tone.styleDirection}
+${personalityBlock}
 ${customNotes ? `Additional Style Direction: ${customNotes}` : ''}
 
 STRICT LANGUAGE, VOICE, SERVING, LOCATION & HASHTAG RULES:
 - Write EXCLUSIVELY in British English (UK spelling, grammar, and natural pub vocabulary: e.g., flavour, colour, favourite, humour, pint, pub, cheers, cracking, proper, cosy, savour, -ise/-our/-re). NEVER use American English spellings or phrasing (never flavor, color, favorite, humor, realized, neighborhood, canceled, etc.).
-- You MUST write strictly in the FIRST PERSON ("I", "my", "I'm", "me", "I ordered", "I'm sipping", "checked in") as the exact person who drank and checked in this beer and is posting directly to my own Bluesky, Instagram, and Facebook accounts.
+- You MUST write strictly in the FIRST PERSON ("I", "my", "I'm", "me", "I ordered", "I was served") as the exact person drinking and posting${activePersonality ? ` — fully embodying ${activePersonality.name}'s unmistakable voice and sarcasm/humour` : ''}.
 - SERVED AT VENUE RULE: ${
     isServedAtVenue
-      ? `Because I am drinking at a venue (${rawVenue}), the beer was SERVED to me by staff — NEVER use phrases like "I poured", "I've poured", "I just poured", "I've just poured", "poured myself", or "pouring myself". Instead use natural phrasing such as "was served", "ordered", "enjoying a pint of", "tucking into", "sipping", or "trying".`
+      ? `Because this was at a venue (${rawVenue}), the beer was SERVED by staff — NEVER use phrases like "I poured", "I've poured", "I just poured", "I've just poured", "poured myself", or "pouring myself". Instead use natural phrasing suited to the voice (e.g. "was served", "ordered", "handed", "presented with", "enjoying a pint of", "endured", or "tucking into").`
       : `Avoid phrases like "I just poured" unless clearly opening a can/bottle at home; prefer "enjoying", "sipping", "trying", or "having".`
   }
 - NEVER write in the third person. Do NOT mention "Albiwan", "@Albiwan", "the drinker", "this beer lover", "he", "she", or "they" when referring to the person drinking or reviewing the beer.
 - WORLD LOCATION REQUIREMENT: In the Bluesky post, Instagram post, AND Facebook post, explicitly reference where in the world the venue is located in natural British English (for example, if the geographic location is "Brugge België, West-Vlaanderen", write "in Bruges, Belgium"; if "Watou België, West-Vlaanderen", write "in Watou, Belgium"; if London, write "in London, UK"). Translate any Dutch/local country spellings like "België" into natural British English ("Belgium").
 - BREWERY & VENUE HASHTAGS REQUIREMENT: The Bluesky post, Instagram caption, AND Facebook post MUST each include ${breweryTag ? `the brewery hashtag ${breweryTag}` : 'a hashtag for the brewery'}${venueTag ? ` AND the venue hashtag ${venueTag}` : ' AND a hashtag for the venue'}.
 
-Convert my check-in into THREE distinct, authentic, natural-language British English first-person social media posts matching the requested "${tone.label}" tone:
+Convert this check-in into THREE distinct, authentic, natural-language British English first-person social media posts${activePersonality ? ` written AS ${personalityDisplay}` : ` matching the requested "${tone.label}" tone`}:
 
 1. Bluesky Post:
-- Strictly in British English and first person ("I" / "my" / implied first-person check-in). Never refer to me in the third person, and never say "I poured" when served at a venue.
+- Strictly in British English and first person ("I" / "my")${activePersonality ? ` in the unmistakable voice of ${activePersonality.name}` : ''}. Never refer to the drinker in the third person, and never say "I poured" when served at a venue.
 - Strictly under 285 characters total (hard Bluesky ceiling is 300 characters, including hashtags!).
-- Clearly mention the beer name, brewery, venue, where in the world the venue was, and my rating.
-- Reflect my Untappd tasting notes in the "${tone.label}" voice.
-- MUST include ${requiredTags.join(' ')} plus 1-2 short craft beer tags like #CraftBeer (prioritising ${requiredTags.join(' ')} so total stays under 285 characters).
+- Clearly convey the beer name, brewery, venue, where in the world the venue was, and rating (${checkin.rating}/5).
+- Reflect the tasting notes${activePersonality ? ` filtered through ${activePersonality.name}'s signature wit and tone` : ` in the "${tone.label}" voice`}.
+- MUST include ${requiredTags.join(' ')} (prioritising ${requiredTags.join(' ')} so total stays under 285 characters).
 
 2. Instagram Post:
-- Strictly in British English and first person ("I" / "my" / "I'm") as me sharing my own pint and tasting experience. Never refer to me in the third person, and never say "I poured" when served at a venue.
-- Written unmistakably in the "${tone.label}" tone.
-- Open with a strong first line suited to the chosen tone.
-- Mention the beer name, brewery, venue, where in the world the venue was (city and country in British English), my rating, and my personal tasting notes naturally.
-- End with a short conversational question to my followers that fits the chosen tone.
-- Include 6-10 tailored hashtags that MUST include ${requiredTags.join(' ')}.
+- Strictly in British English and first person ("I" / "my" / "I'm")${activePersonality ? ` completely in character as ${personalityDisplay}` : ''}. Never refer to the drinker in the third person, and never say "I poured" when served at a venue.
+- Open with a strong first line unmistakably true to ${activePersonality ? activePersonality.name : `the "${tone.label}" tone`}.
+- Mention the beer name, brewery, venue, where in the world the venue was (city and country in British English), the ${checkin.rating}/5 rating, and the tasting notes naturally.
+- End with a short conversational closing line or question to followers that fits ${activePersonality ? activePersonality.name : `the "${tone.label}" tone`}.
+- Include 5-9 tailored hashtags that MUST include ${requiredTags.join(' ')}.
 
 3. Facebook Post:
-- Strictly in British English and first person ("I" / "my" / "I'm") written naturally for Facebook friends and craft beer mates. Never refer to me in the third person, and never say "I poured" when served at a venue.
-- Written unmistakably in the "${tone.label}" tone.
-- Mention the beer name, brewery, style/ABV if helpful, venue, where in the world the venue was (city and country in British English), my rating, and my personal tasting notes${checkin.photoUrl ? ' (this post will accompany my check-in photo)' : ' (text-only update)'}.
-- End with a natural, conversational prompt or recommendation line suited to Facebook.
+- Strictly in British English and first person ("I" / "my" / "I'm")${activePersonality ? ` written completely in character as ${personalityDisplay}` : ' written naturally for Facebook friends and craft beer mates'}. Never refer to the drinker in the third person, and never say "I poured" when served at a venue.
+- Mention the beer name, brewery, style/ABV if helpful, venue, where in the world the venue was (city and country in British English), the ${checkin.rating}/5 rating, and the tasting notes${checkin.photoUrl ? ' (accompanying the check-in photo)' : ' (text-only update)'}.
+- End with a fitting closing remark${activePersonality ? ` in ${activePersonality.name}'s voice` : ''}.
 - Include 3-6 natural hashtags that MUST include ${requiredTags.join(' ')}.
 
-Also provide a short 'tastingSummary' (1-sentence British English first-person takeaway) and 'hookTitle' (3-6 words in British English).
+Also provide a short 'tastingSummary' (1-sentence British English first-person takeaway${activePersonality ? ` as ${activePersonality.name}` : ''}) and 'hookTitle' (3-6 words in British English${activePersonality ? ` fitting ${activePersonality.name}` : ''}).
 `;
+
+  const systemInstructionText = activePersonality
+    ? `${activePersonality.systemInstruction} You must also honour the "${tone.label}" pacing (${tone.styleDirection}). Always write strictly in British English (UK spellings such as flavour, colour, favourite, humour, -ise/-our/-re) and strictly in the first person ("I", "my", "me") AS ${personalityDisplay}. When served at a venue, never write "I poured" or "I've just poured". Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in every post. Never mention "Albiwan" or write in the third person, and keep Bluesky strictly under 285 characters.`
+    : `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own Bluesky, Instagram, and Facebook feeds. When the check-in is at a pub, bar, or venue, the beer was served to me — never write "I poured" or "I've just poured". Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in every post. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never use American English spellings. Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`;
 
   const maxAttempts = 3;
   let lastError: any = null;
@@ -1086,7 +1374,7 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         model: "gemini-4-hydrogen",
         contents: prompt,
         config: {
-          systemInstruction: `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own Bluesky, Instagram, and Facebook feeds. When the check-in is at a pub, bar, or venue, the beer was served to me — never write "I poured" or "I've just poured". Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in every post. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never use American English spellings. Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`,
+          systemInstruction: systemInstructionText,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: "application/json",
           responseSchema: {
@@ -1125,20 +1413,29 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         parsed.tastingSummary = sanitizeServedPhrasing(parsed.tastingSummary, isServedAtVenue);
       }
 
-      addLog('success', 'AI Copy Generator', `Generated ${tone.label.toLowerCase()} social copy for '${checkin.beerName}'`, {
-        tone: tone.id,
-        blueskyChars: parsed.blueskyText.length,
-        instagramChars: parsed.instagramCaption.length,
-        facebookChars: parsed.facebookText.length,
-        venueLocation: venueLocationLabel || null,
-        isServedAtVenue,
-        requiredTags
-      });
+      addLog(
+        'success',
+        'AI Copy Generator',
+        `Generated ${tone.label.toLowerCase()} social copy${activePersonality ? ` as ${personalityDisplay}` : ''} for '${checkin.beerName}'`,
+        {
+          tone: tone.id,
+          personality: activePersonality?.id || 'none',
+          personalityLabel: personalityDisplay,
+          blueskyChars: parsed.blueskyText.length,
+          instagramChars: parsed.instagramCaption.length,
+          facebookChars: parsed.facebookText.length,
+          venueLocation: venueLocationLabel || null,
+          isServedAtVenue,
+          requiredTags
+        }
+      );
 
       return {
         ...parsed,
         tone: tone.id,
         toneLabel: tone.label,
+        personality: activePersonality ? activePersonality.id : 'none',
+        personalityLabel: personalityDisplay,
         customToneNotes: customNotes
       };
     } catch (error: any) {
@@ -1156,7 +1453,11 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
   }
 
   const errorMessage = lastError?.message || 'Unable to generate social media copy right now.';
-  addLog('error', 'AI Copy Generator', `Gemini API call failed: ${errorMessage}`, { tone: tone.id, error: errorMessage });
+  addLog('error', 'AI Copy Generator', `Gemini API call failed: ${errorMessage}`, {
+    tone: tone.id,
+    personality: activePersonality?.id || 'none',
+    error: errorMessage
+  });
   throw new Error(errorMessage);
 }
 
@@ -2735,11 +3036,13 @@ async function executeAgentLoop(
   toneOverride?: string,
   customToneNotesOverride?: string,
   scheduleDateOverride?: Date,
-  checkFromDateOverride?: string | null
+  checkFromDateOverride?: string | null,
+  personalityOverride?: string
 ) {
   const creds = getCredentials();
   const untappdUser = creds.untappd?.username || 'Albiwan';
   const resolvedTone = resolvePostTone(toneOverride || creds.content?.defaultTone);
+  const resolvedPersona = resolvePersonality(personalityOverride !== undefined ? personalityOverride : creds.content?.defaultPersonality);
   const scheduleRunDate = scheduleDateOverride && !isNaN(scheduleDateOverride.getTime()) ? scheduleDateOverride : new Date();
   const runDay = formatCalendarDate(scheduleRunDate);
   const rawCheckFrom = checkFromDateOverride !== undefined ? checkFromDateOverride : creds.polling?.checkFromDate;
@@ -2748,7 +3051,7 @@ async function executeAgentLoop(
   addLog(
     'info',
     'Agent Loop',
-    `--- Checking latest Untappd check-in for @${untappdUser} on ${runDay} (${activeCheckFrom ? `from ${activeCheckFrom}` : 'same day or 1 day before'}, tone: ${resolvedTone.label}) ---`
+    `--- Checking latest Untappd check-in for @${untappdUser} on ${runDay} (${activeCheckFrom ? `from ${activeCheckFrom}` : 'same day or 1 day before'}, tone: ${resolvedTone.label}${resolvedPersona ? `, personality: ${resolvedPersona.name}` : ''}) ---`
   );
 
   // Step 1: Search ONLY for the latest check-in within [checkFromDate (or yesterday) .. scheduleRunDate]
@@ -2806,8 +3109,8 @@ async function executeAgentLoop(
     };
   }
 
-  // Step 3: Convert to social media posts via Gemini AI using selected tone
-  const aiResult = await generateSocialPosts(checkin, resolvedTone.id, customToneNotesOverride);
+  // Step 3: Convert to social media posts via Gemini AI using selected tone & personality
+  const aiResult = await generateSocialPosts(checkin, resolvedTone.id, customToneNotesOverride, resolvedPersona ? resolvedPersona.id : 'none');
 
   // Step 4: Publish to Bluesky (with check-in photo when present)
   const altText = `${checkin.beerName} by ${checkin.brewery} at ${checkin.venue}`;
@@ -2833,6 +3136,8 @@ async function executeAgentLoop(
   const enrichedCheckin = {
     ...checkin,
     tone: aiResult.tone,
+    personality: aiResult.personality,
+    personalityLabel: aiResult.personalityLabel,
     customToneNotes: aiResult.customToneNotes,
     hookTitle: aiResult.hookTitle,
     tastingSummary: aiResult.tastingSummary,
@@ -2942,9 +3247,10 @@ function setupBlueskyCommentMonitor() {
   }
 }
 
-// Initialize background polling & Bluesky comment monitoring on boot
+// Initialize background polling, Bluesky comment monitoring & personalities registry on boot
 setupPolling();
 setupBlueskyCommentMonitor();
+getPersonalities();
 
 // ---------------- REST API ENDPOINTS ---------------- //
 
@@ -3017,12 +3323,13 @@ app.post('/api/checkins/add', async (req: Request, res: Response) => {
       userDisplayName: creds.untappd?.displayName || "Albiwan",
       badges: ["Hop Master", "Juice Seeker"],
       tone: resolvePostTone(body.tone || creds.content?.defaultTone).id,
+      personality: resolvePersonality(body.personality !== undefined ? body.personality : creds.content?.defaultPersonality)?.id || 'none',
       customToneNotes: (body.customToneNotes || creds.content?.customToneNotes || '').trim(),
       status: "pending"
     };
 
     // Auto-generate post with AI
-    const aiResult = await generateSocialPosts(newCheckin, newCheckin.tone, newCheckin.customToneNotes);
+    const aiResult = await generateSocialPosts(newCheckin, newCheckin.tone, newCheckin.customToneNotes, newCheckin.personality);
     const altText = `${newCheckin.beerName} by ${newCheckin.brewery} at ${newCheckin.venue}`;
     const blueskyPost = await publishToBluesky(aiResult.blueskyText, newCheckin.id, newCheckin.photoUrl, altText);
     const instagramPost = await publishToInstagram(aiResult.instagramCaption, newCheckin.photoUrl, newCheckin.id);
@@ -3040,6 +3347,8 @@ app.post('/api/checkins/add', async (req: Request, res: Response) => {
     const enriched = {
       ...newCheckin,
       tone: aiResult.tone,
+      personality: aiResult.personality,
+      personalityLabel: aiResult.personalityLabel,
       customToneNotes: aiResult.customToneNotes,
       hookTitle: aiResult.hookTitle,
       tastingSummary: aiResult.tastingSummary,
@@ -3068,6 +3377,96 @@ app.post('/api/checkins/add', async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/personalities (List all researched & built-in writing personalities)
+app.get('/api/personalities', (_req: Request, res: Response) => {
+  try {
+    const personalities = getPersonalities();
+    const creds = getCredentials();
+    res.json({
+      success: true,
+      personalities,
+      defaultPersonality: creds.content?.defaultPersonality || 'none'
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/personalities/research (Research any person/character & save their writing persona)
+app.post('/api/personalities/research', async (req: Request, res: Response) => {
+  try {
+    const { name, sourceWork, notes } = req.body || {};
+    if (!name || typeof name !== 'string' || !name.trim()) {
+      return res.status(400).json({ success: false, error: 'A person or character name is required.' });
+    }
+    const personality = await researchPersonalityProfile(name, sourceWork, notes);
+    const personalities = getPersonalities();
+    res.json({ success: true, personality, personalities });
+  } catch (err: any) {
+    addLog('error', 'Personality Research', `Could not research personality: ${err.message}`);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// DELETE /api/personalities/:id (Remove a custom researched personality)
+app.delete('/api/personalities/:id', (req: Request, res: Response) => {
+  try {
+    const targetId = (req.params.id || '').trim();
+    if (!targetId) {
+      return res.status(400).json({ success: false, error: 'Personality ID is required.' });
+    }
+    if (targetId === BUILT_IN_BLACKADDER_PROFILE.id) {
+      return res.status(400).json({ success: false, error: 'The built-in Edmund Blackadder profile cannot be removed.' });
+    }
+    const existing = getPersonalities();
+    const filtered = existing.filter((p) => p.id !== targetId);
+    if (filtered.length === existing.length) {
+      return res.status(404).json({ success: false, error: 'Personality not found.' });
+    }
+    savePersonalities(filtered);
+
+    const creds = getCredentials();
+    if (creds.content?.defaultPersonality === targetId) {
+      creds.content.defaultPersonality = 'none';
+      saveCredentials(creds);
+    }
+
+    res.json({
+      success: true,
+      personalities: filtered,
+      defaultPersonality: creds.content?.defaultPersonality || 'none'
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PATCH /api/preferences/personality (Set default writing personality or 'none')
+app.patch('/api/preferences/personality', (req: Request, res: Response) => {
+  try {
+    const creds = getCredentials();
+    const rawId = typeof req.body?.defaultPersonality === 'string' ? req.body.defaultPersonality.trim() : 'none';
+    const resolved = resolvePersonality(rawId);
+    const nextId = rawId.toLowerCase() === 'none' || !rawId ? 'none' : resolved ? resolved.id : 'none';
+
+    if (rawId && rawId.toLowerCase() !== 'none' && !resolved) {
+      return res.status(404).json({ success: false, error: `Personality '${rawId}' not found.` });
+    }
+
+    creds.content = {
+      ...(creds.content || { defaultTone: 'vibrant', customToneNotes: '' }),
+      defaultPersonality: nextId
+    };
+    saveCredentials(creds);
+
+    const label = resolved ? (resolved.sourceWork ? `${resolved.name} (${resolved.sourceWork})` : resolved.name) : 'None';
+    addLog('info', 'Preferences', `Default writing personality set to ${label}`, { defaultPersonality: nextId });
+    res.json({ success: true, content: creds.content, personalityLabel: label });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // PATCH /api/preferences/tone (Update default tone for agent loop & polling)
 app.patch('/api/preferences/tone', (req: Request, res: Response) => {
   try {
@@ -3077,12 +3476,17 @@ app.patch('/api/preferences/tone', (req: Request, res: Response) => {
       ? req.body.customToneNotes.trim().slice(0, 200)
       : (creds.content?.customToneNotes || '');
 
+    const defaultPersonality = typeof req.body?.defaultPersonality === 'string'
+      ? (resolvePersonality(req.body.defaultPersonality)?.id || 'none')
+      : (creds.content?.defaultPersonality || 'none');
+
     creds.content = {
       defaultTone: resolved.id,
+      defaultPersonality,
       customToneNotes
     };
     saveCredentials(creds);
-    addLog('info', 'Preferences', `Default social post tone set to ${resolved.label}`, { defaultTone: resolved.id, customToneNotes });
+    addLog('info', 'Preferences', `Default social post tone set to ${resolved.label}`, { defaultTone: resolved.id, defaultPersonality, customToneNotes });
     res.json({ success: true, content: creds.content });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -3167,6 +3571,8 @@ app.post('/api/agent/stage/scrape', async (req: Request, res: Response) => {
         return {
           ...item,
           tone: existing.tone,
+          personality: existing.personality,
+          personalityLabel: existing.personalityLabel,
           customToneNotes: existing.customToneNotes,
           hookTitle: existing.hookTitle,
           tastingSummary: existing.tastingSummary,
@@ -3210,7 +3616,7 @@ app.post('/api/agent/stage/scrape', async (req: Request, res: Response) => {
 // POST /api/agent/run (Trigger Full Agent Loop from Studio UI)
 app.post('/api/agent/run', async (req: Request, res: Response) => {
   try {
-    const { tone, customToneNotes, scheduleDate, checkFromDate } = req.body || {};
+    const { tone, customToneNotes, scheduleDate, checkFromDate, personality } = req.body || {};
     let parsedScheduleDate: Date | undefined;
     if (scheduleDate) {
       const calDay = normalizeCalendarDateString(scheduleDate);
@@ -3224,7 +3630,7 @@ app.post('/api/agent/run', async (req: Request, res: Response) => {
         return res.status(400).json({ success: false, error: 'Invalid checkFromDate parameter (expected YYYY-MM-DD).' });
       }
     }
-    const result = await executeAgentLoop(tone, customToneNotes, parsedScheduleDate, checkFromDate);
+    const result = await executeAgentLoop(tone, customToneNotes, parsedScheduleDate, checkFromDate, personality);
     res.json({ success: true, result });
   } catch (err: any) {
     addLog('error', 'Agent Loop', `Agent execution failed: ${err.message}`);
@@ -3235,14 +3641,14 @@ app.post('/api/agent/run', async (req: Request, res: Response) => {
 // POST /api/generate-post (Stage 2: AI copy generation & draft persistence without posting)
 app.post('/api/generate-post', async (req: Request, res: Response) => {
   try {
-    const { tone, customToneNotes, saveDraft = true, ...rawCheckin } = req.body || {};
+    const { tone, customToneNotes, personality, saveDraft = true, ...rawCheckin } = req.body || {};
     const resolvedVenue = await resolveVenueLocationForCheckin(rawCheckin);
     const checkin = {
       ...rawCheckin,
       venueLocation: rawCheckin.venueLocation || resolvedVenue.venueLocation || null,
       venueUrl: rawCheckin.venueUrl || resolvedVenue.venueUrl || null
     };
-    const aiResult = await generateSocialPosts(checkin, tone, customToneNotes);
+    const aiResult = await generateSocialPosts(checkin, tone, customToneNotes, personality);
 
     let savedCheckin: any = null;
     if (checkin.id && saveDraft !== false) {
@@ -3254,6 +3660,8 @@ app.post('/api/generate-post', async (req: Request, res: Response) => {
           venueLocation: checkin.venueLocation || checkins[idx].venueLocation || null,
           venueUrl: checkin.venueUrl || checkins[idx].venueUrl || null,
           tone: aiResult.tone,
+          personality: aiResult.personality,
+          personalityLabel: aiResult.personalityLabel,
           customToneNotes: aiResult.customToneNotes,
           hookTitle: aiResult.hookTitle,
           tastingSummary: aiResult.tastingSummary,
@@ -3278,6 +3686,8 @@ app.post('/api/generate-post', async (req: Request, res: Response) => {
         savedCheckin = {
           ...checkin,
           tone: aiResult.tone,
+          personality: aiResult.personality,
+          personalityLabel: aiResult.personalityLabel,
           customToneNotes: aiResult.customToneNotes,
           hookTitle: aiResult.hookTitle,
           tastingSummary: aiResult.tastingSummary,

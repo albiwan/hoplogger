@@ -8,13 +8,15 @@ import { CredentialsModal } from './components/CredentialsModal';
 import { NewCheckinModal } from './components/NewCheckinModal';
 import { PulledCheckinsList } from './components/PulledCheckinsList';
 import { BlueskyCommentsPanel } from './components/BlueskyCommentsPanel';
-import { Checkin, AppCredentials, AgentLog, POST_TONES, PostTone, BlueskyCommentItem } from './types';
+import { Checkin, AppCredentials, AgentLog, POST_TONES, PostTone, BlueskyCommentItem, PersonalityProfile } from './types';
 import { Beer, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
 export default function App() {
   const [checkins, setCheckins] = useState<Checkin[]>([]);
   const [selectedCheckin, setSelectedCheckin] = useState<Checkin | null>(null);
   const [credentials, setCredentials] = useState<AppCredentials | null>(null);
+  const [personalities, setPersonalities] = useState<PersonalityProfile[]>([]);
+  const [isResearchingPersonality, setIsResearchingPersonality] = useState(false);
   const [logs, setLogs] = useState<AgentLog[]>([]);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
 
@@ -68,11 +70,12 @@ export default function App() {
   // Load initial data
   const fetchData = async () => {
     try {
-      const [checkinsRes, credsRes, logsRes, commentsRes] = await Promise.all([
+      const [checkinsRes, credsRes, logsRes, commentsRes, personalitiesRes] = await Promise.all([
         fetch('/api/checkins'),
         fetch('/api/credentials'),
         fetch('/api/logs'),
         fetch('/api/bluesky/comments'),
+        fetch('/api/personalities'),
       ]);
 
       if (checkinsRes.ok) {
@@ -99,6 +102,11 @@ export default function App() {
         setBlueskyComments(cmData.comments || []);
         setLastCommentsCheckedAt(cmData.lastCheckedAt || null);
         setCommentsLastError(cmData.lastError || null);
+      }
+
+      if (personalitiesRes.ok) {
+        const pData = await personalitiesRes.json();
+        setPersonalities(pData.personalities || []);
       }
     } catch (e) {
       console.error('Error fetching Hoplogger initial state:', e);
@@ -152,6 +160,7 @@ export default function App() {
       setActiveAgentStep(5);
 
       const activeTone = credentials?.content?.defaultTone || 'vibrant';
+      const activePersonality = credentials?.content?.defaultPersonality || 'none';
       const activeNotes = credentials?.content?.customToneNotes || '';
       const activeCheckFromDate = credentials?.polling?.checkFromDate || null;
       const res = await fetch('/api/agent/run', {
@@ -159,6 +168,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           tone: activeTone,
+          personality: activePersonality,
           customToneNotes: activeNotes,
           checkFromDate: activeCheckFromDate,
           scheduleDate: getLocalDateKey()
@@ -208,6 +218,7 @@ export default function App() {
             ...prev,
             content: {
               defaultTone: newTone,
+              defaultPersonality: prev.content?.defaultPersonality || 'none',
               customToneNotes: prev.content?.customToneNotes || '',
             },
           }
@@ -227,6 +238,99 @@ export default function App() {
       }
     } catch (err: any) {
       showToast(`Could not save default tone: ${err.message}`, 'error');
+    }
+  };
+
+  // Update default writing personality preference
+  const handleChangeDefaultPersonality = async (personalityId: string) => {
+    const chosen = personalities.find((p) => p.id === personalityId);
+    const label = personalityId === 'none' || !chosen ? 'None' : chosen.name;
+    setCredentials((prev) =>
+      prev
+        ? {
+            ...prev,
+            content: {
+              defaultTone: prev.content?.defaultTone || 'vibrant',
+              defaultPersonality: personalityId || 'none',
+              customToneNotes: prev.content?.customToneNotes || '',
+            },
+          }
+        : prev
+    );
+    try {
+      const res = await fetch('/api/preferences/personality', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ defaultPersonality: personalityId || 'none' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(
+          personalityId === 'none'
+            ? 'Writing personality set to None (standard voice).'
+            : `Default writing personality set to ${label}.`
+        );
+      } else {
+        showToast(`Could not save default personality: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Could not save default personality: ${err.message}`, 'error');
+    }
+  };
+
+  // Research & save a new writing personality
+  const handleResearchPersonality = async (
+    name: string,
+    sourceWork?: string,
+    notes?: string
+  ): Promise<PersonalityProfile | null> => {
+    setIsResearchingPersonality(true);
+    try {
+      const res = await fetch('/api/personalities/research', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, sourceWork, notes }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.personality) {
+        setPersonalities(data.personalities || []);
+        showToast(`Researched & added personality: ${data.personality.name}!`);
+        return data.personality;
+      }
+      showToast(`Personality research failed: ${data.error || 'Unknown error'}`, 'error');
+      return null;
+    } catch (err: any) {
+      showToast(`Personality research failed: ${err.message}`, 'error');
+      return null;
+    } finally {
+      setIsResearchingPersonality(false);
+    }
+  };
+
+  const handleDeletePersonality = async (id: string) => {
+    try {
+      const res = await fetch(`/api/personalities/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setPersonalities(data.personalities || []);
+        setCredentials((prev) =>
+          prev
+            ? {
+                ...prev,
+                content: {
+                  defaultTone: prev.content?.defaultTone || 'vibrant',
+                  defaultPersonality: data.defaultPersonality || 'none',
+                  customToneNotes: prev.content?.customToneNotes || '',
+                },
+              }
+            : prev
+        );
+        showToast('Custom personality removed.');
+      } else {
+        showToast(data.error || 'Could not delete personality.', 'error');
+      }
+    } catch (err: any) {
+      showToast(`Delete personality error: ${err.message}`, 'error');
     }
   };
 
@@ -377,14 +481,33 @@ export default function App() {
   };
 
   // Stage 2 Standalone: Generate / Regenerate copy draft for a checkin without publishing
-  const handleRegenerateCopy = async (checkin: Checkin, tone: PostTone, customToneNotes?: string) => {
+  const handleRegenerateCopy = async (
+    checkin: Checkin,
+    tone: PostTone,
+    customToneNotes?: string,
+    personalityOverride?: string
+  ) => {
     setIsGenerating(true);
     const label = POST_TONES.find((t) => t.id === tone)?.label || tone;
+    const activePersonalityId =
+      personalityOverride !== undefined
+        ? personalityOverride
+        : (checkin.personality ?? credentials?.content?.defaultPersonality ?? 'none');
+    const activePersonaObj = activePersonalityId !== 'none'
+      ? personalities.find((p) => p.id === activePersonalityId)
+      : null;
+
     try {
       const res = await fetch('/api/generate-post', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...checkin, tone, customToneNotes, saveDraft: true }),
+        body: JSON.stringify({
+          ...checkin,
+          tone,
+          personality: activePersonalityId,
+          customToneNotes,
+          saveDraft: true
+        }),
       });
       const data = await res.json();
 
@@ -392,6 +515,8 @@ export default function App() {
         const updated: Checkin = data.checkin || {
           ...checkin,
           tone: data.result.tone || tone,
+          personality: data.result.personality || activePersonalityId,
+          personalityLabel: data.result.personalityLabel,
           customToneNotes: data.result.customToneNotes ?? customToneNotes,
           hookTitle: data.result.hookTitle,
           tastingSummary: data.result.tastingSummary,
@@ -417,7 +542,11 @@ export default function App() {
           const exists = prev.some((c) => c.id === updated.id);
           return exists ? prev.map((c) => (c.id === updated.id ? updated : c)) : [updated, ...prev];
         });
-        showToast(`Stage 2: Generated ${label.toLowerCase()} draft for "${updated.beerName}". Review before posting.`);
+        showToast(
+          activePersonaObj
+            ? `Stage 2: Generated draft as ${activePersonaObj.name} for "${updated.beerName}". Review before posting.`
+            : `Stage 2: Generated ${label.toLowerCase()} draft for "${updated.beerName}". Review before posting.`
+        );
       } else {
         showToast(`Copy generation failed: ${data.error || 'Please try again.'}`, 'error');
       }
@@ -877,7 +1006,8 @@ export default function App() {
             if (!selectedCheckin) return;
             const tone = selectedCheckin.tone || credentials?.content?.defaultTone || 'vibrant';
             const notes = selectedCheckin.customToneNotes ?? credentials?.content?.customToneNotes ?? '';
-            handleRegenerateCopy(selectedCheckin, tone, notes);
+            const persona = selectedCheckin.personality ?? credentials?.content?.defaultPersonality ?? 'none';
+            handleRegenerateCopy(selectedCheckin, tone, notes, persona);
           }}
           onRunStageBluesky={() => {
             if (!selectedCheckin?.blueskyPost?.text) return;
@@ -899,6 +1029,9 @@ export default function App() {
           credentials={credentials}
           defaultTone={credentials?.content?.defaultTone || 'vibrant'}
           onChangeDefaultTone={handleChangeDefaultTone}
+          personalities={personalities}
+          defaultPersonality={credentials?.content?.defaultPersonality || 'none'}
+          onChangeDefaultPersonality={handleChangeDefaultPersonality}
           checkFromDate={credentials?.polling?.checkFromDate || null}
           onChangeCheckFromDate={handleChangeCheckFromDate}
           onTogglePolling={handleTogglePolling}
@@ -926,14 +1059,18 @@ export default function App() {
                 setSelectedCheckin(c);
                 const tone = c.tone || credentials?.content?.defaultTone || 'vibrant';
                 const notes = c.customToneNotes ?? credentials?.content?.customToneNotes ?? '';
-                handleRegenerateCopy(c, tone, notes);
+                const persona = c.personality ?? credentials?.content?.defaultPersonality ?? 'none';
+                handleRegenerateCopy(c, tone, notes, persona);
               }}
             />
 
             <CheckinViewer
               checkin={selectedCheckin}
               defaultTone={credentials?.content?.defaultTone || 'vibrant'}
+              personalities={personalities}
+              defaultPersonality={credentials?.content?.defaultPersonality || 'none'}
               onRegenerateCopy={handleRegenerateCopy}
+              onResearchPersonality={handleResearchPersonality}
               onUpdateDraftText={handleUpdateDraftText}
               onPublishBluesky={handlePublishBluesky}
               onPublishInstagram={handlePublishInstagram}
@@ -942,6 +1079,7 @@ export default function App() {
               facebookHandle={credentials?.facebook?.username || 'hoplogger101@gmail.com'}
               isGenerating={isGenerating}
               isPublishing={isPublishing}
+              isResearchingPersonality={isResearchingPersonality}
             />
 
             <BlueskyCommentsPanel
@@ -1075,6 +1213,10 @@ export default function App() {
         credentials={credentials}
         onSaveCredentials={handleSaveCredentials}
         isSaving={isSavingCreds}
+        personalities={personalities}
+        onResearchPersonality={handleResearchPersonality}
+        onDeletePersonality={handleDeletePersonality}
+        isResearchingPersonality={isResearchingPersonality}
       />
 
       {/* New Check-in Simulation Modal */}
@@ -1084,6 +1226,8 @@ export default function App() {
         onSubmit={handleSubmitNewCheckin}
         isSubmitting={isSubmittingCheckin}
         defaultTone={credentials?.content?.defaultTone || 'vibrant'}
+        personalities={personalities}
+        defaultPersonality={credentials?.content?.defaultPersonality || 'none'}
       />
     </div>
   );

@@ -1,6 +1,6 @@
 import React from 'react';
-import { Play, Loader2, Sparkles, Clock, CheckCircle2, ShieldCheck, Plus, Radio, Sliders, Calendar, X } from 'lucide-react';
-import { AppCredentials, Checkin, POST_TONES, PostTone } from '../types';
+import { Play, Loader2, Sparkles, Clock, CheckCircle2, ShieldCheck, Plus, Radio, Sliders, Calendar, X, UserCheck } from 'lucide-react';
+import { AppCredentials, Checkin, POST_TONES, PostTone, PersonalityProfile } from '../types';
 
 interface AgentRunnerProps {
   isRunning: boolean;
@@ -19,6 +19,9 @@ interface AgentRunnerProps {
   credentials: AppCredentials | null;
   defaultTone: PostTone;
   onChangeDefaultTone: (tone: PostTone) => void;
+  personalities: PersonalityProfile[];
+  defaultPersonality: string;
+  onChangeDefaultPersonality: (personalityId: string) => void;
   checkFromDate: string | null;
   onChangeCheckFromDate: (date: string | null) => void;
   onTogglePolling: () => void;
@@ -49,6 +52,9 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
   credentials,
   defaultTone,
   onChangeDefaultTone,
+  personalities,
+  defaultPersonality,
+  onChangeDefaultPersonality,
   checkFromDate,
   onChangeCheckFromDate,
   onTogglePolling,
@@ -190,6 +196,26 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
               {POST_TONES.map((t) => (
                 <option key={t.id} value={t.id} className="bg-stone-900 text-stone-100">
                   {t.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex items-center gap-2 bg-stone-950 px-2.5 py-1.5 rounded-lg border border-stone-800 whitespace-nowrap shrink-0">
+            <UserCheck className="w-3.5 h-3.5 text-amber-400" />
+            <span className="text-stone-400">Personality:</span>
+            <select
+              value={defaultPersonality || 'none'}
+              onChange={(e) => onChangeDefaultPersonality(e.target.value)}
+              aria-label="Default writing personality"
+              className="bg-transparent text-amber-400 font-semibold focus:outline-none cursor-pointer max-w-[200px]"
+            >
+              <option value="none" className="bg-stone-900 text-stone-100">
+                None
+              </option>
+              {personalities.map((p) => (
+                <option key={p.id} value={p.id} className="bg-stone-900 text-stone-100">
+                  {p.sourceWork ? `${p.name} (${p.sourceWork})` : p.name}
                 </option>
               ))}
             </select>

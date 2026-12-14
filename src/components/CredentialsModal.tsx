@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, KeyRound, Eye, EyeOff, Save, Check, FileCode, Clock, Sliders, Calendar, Shield, Copy, ExternalLink } from 'lucide-react';
-import { AppCredentials, POST_TONES, PostTone } from '../types';
+import { X, KeyRound, Eye, EyeOff, Save, Check, FileCode, Clock, Sliders, Calendar, Shield, Copy, ExternalLink, UserCheck, Sparkles, Trash2, Loader2 } from 'lucide-react';
+import { AppCredentials, POST_TONES, PostTone, PersonalityProfile } from '../types';
 
 interface CredentialsModalProps {
   isOpen: boolean;
@@ -8,6 +8,10 @@ interface CredentialsModalProps {
   credentials: AppCredentials | null;
   onSaveCredentials: (creds: AppCredentials) => Promise<void>;
   isSaving: boolean;
+  personalities: PersonalityProfile[];
+  onResearchPersonality: (name: string, sourceWork?: string, notes?: string) => Promise<PersonalityProfile | null>;
+  onDeletePersonality: (id: string) => Promise<void>;
+  isResearchingPersonality?: boolean;
 }
 
 const DEFAULT_LEGAL = {
@@ -25,6 +29,10 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
   credentials,
   onSaveCredentials,
   isSaving,
+  personalities,
+  onResearchPersonality,
+  onDeletePersonality,
+  isResearchingPersonality = false,
 }) => {
   const [formData, setFormData] = useState<AppCredentials | null>(credentials);
   const [showUntappdPass, setShowUntappdPass] = useState(false);
@@ -39,6 +47,9 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
   const [verifyingLegal, setVerifyingLegal] = useState(false);
   const [legalVerifyStatus, setLegalVerifyStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [newPersonaName, setNewPersonaName] = useState('');
+  const [newPersonaSource, setNewPersonaSource] = useState('');
+  const [newPersonaNotes, setNewPersonaNotes] = useState('');
 
   useEffect(() => {
     if (credentials) {
@@ -892,11 +903,11 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
             </div>
           </div>
 
-          {/* Section 7: Default Social Post Tone */}
-          <div className="bg-stone-950 p-4 rounded-xl border border-stone-800/80 space-y-3">
+          {/* Section 7: Default Social Post Tone & Personality Selector */}
+          <div className="bg-stone-950 p-4 rounded-xl border border-stone-800/80 space-y-4">
             <h4 className="text-xs font-bold tracking-wide text-amber-400 flex items-center gap-1.5">
               <Sliders className="w-3.5 h-3.5" />
-              <span>7. Default Social Media Post Tone</span>
+              <span>7. Default Social Media Post Tone &amp; Writing Personality</span>
             </h4>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -911,6 +922,7 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
                       ...formData,
                       content: {
                         defaultTone: e.target.value as PostTone,
+                        defaultPersonality: formData.content?.defaultPersonality || 'none',
                         customToneNotes: formData.content?.customToneNotes || ''
                       }
                     })
@@ -926,6 +938,34 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
               </div>
 
               <div>
+                <label className="text-xs font-medium text-stone-300 block mb-1 flex items-center gap-1">
+                  <UserCheck className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Default Writing Personality</span>
+                </label>
+                <select
+                  value={formData.content?.defaultPersonality || 'none'}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      content: {
+                        defaultTone: formData.content?.defaultTone || 'vibrant',
+                        defaultPersonality: e.target.value,
+                        customToneNotes: formData.content?.customToneNotes || ''
+                      }
+                    })
+                  }
+                  className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-amber-300 font-medium focus:outline-none focus:border-amber-400"
+                >
+                  <option value="none">None (Write in my standard British English voice)</option>
+                  {personalities.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.sourceWork ? `${p.name} (${p.sourceWork})` : p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
                 <label className="text-xs font-medium text-stone-300 block mb-1">
                   Default Style Notes (Optional)
                 </label>
@@ -937,6 +977,7 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
                       ...formData,
                       content: {
                         defaultTone: formData.content?.defaultTone || 'vibrant',
+                        defaultPersonality: formData.content?.defaultPersonality || 'none',
                         customToneNotes: e.target.value
                       }
                     })
@@ -944,6 +985,152 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
                   maxLength={200}
                   placeholder="e.g. British pub slang, light emojis"
                   className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+            </div>
+
+            {/* Researched Personalities Library & Add Form */}
+            <div className="pt-3 border-t border-stone-900 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-stone-200">
+                  Researched Writing Personalities ({personalities.length})
+                </span>
+                <span className="text-[11px] text-stone-400">
+                  Posts are written in first person as the chosen character
+                </span>
+              </div>
+
+              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                {personalities.map((p) => {
+                  const isActiveDefault = (formData.content?.defaultPersonality || 'none') === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`p-3 rounded-lg border text-xs space-y-1.5 ${
+                        isActiveDefault
+                          ? 'bg-amber-950/20 border-amber-500/40'
+                          : 'bg-stone-900/70 border-stone-800'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-stone-100 flex flex-wrap items-center gap-1.5">
+                            <span>{p.name}</span>
+                            {p.sourceWork && (
+                              <span className="text-amber-400 font-normal">({p.sourceWork})</span>
+                            )}
+                            {isActiveDefault && (
+                              <span className="text-[10px] font-mono text-emerald-400">· Default</span>
+                            )}
+                          </div>
+                          {p.eraOrRole && (
+                            <p className="text-[11px] text-stone-400">{p.eraOrRole}</p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormData({
+                                ...formData,
+                                content: {
+                                  defaultTone: formData.content?.defaultTone || 'vibrant',
+                                  defaultPersonality: isActiveDefault ? 'none' : p.id,
+                                  customToneNotes: formData.content?.customToneNotes || ''
+                                }
+                              })
+                            }
+                            className="px-2 py-1 rounded text-[11px] font-medium bg-stone-800 hover:bg-stone-700 text-amber-300 border border-stone-700 cursor-pointer"
+                          >
+                            {isActiveDefault ? 'Set None' : 'Use Default'}
+                          </button>
+                          {!p.isBuiltIn && (
+                            <button
+                              type="button"
+                              onClick={() => onDeletePersonality(p.id)}
+                              title="Delete custom personality"
+                              className="p-1 rounded text-stone-400 hover:text-rose-400 hover:bg-stone-800 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-stone-300 leading-relaxed">
+                        <strong className="text-stone-200">Tone &amp; Sarcasm:</strong> {p.sarcasmAndHumour}
+                      </p>
+                      {p.signaturePhrases && p.signaturePhrases.length > 0 && (
+                        <p className="text-[11px] text-stone-400">
+                          <strong className="text-stone-300">Signature cues:</strong>{' '}
+                          {p.signaturePhrases.slice(0, 3).map((phrase) => `"${phrase}"`).join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="bg-stone-900/60 border border-stone-800 rounded-lg p-3 space-y-2.5">
+                <span className="text-[11px] font-semibold text-stone-200 block">
+                  Research &amp; Add Another Personality
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                  <div className="sm:col-span-4">
+                    <input
+                      type="text"
+                      value={newPersonaName}
+                      onChange={(e) => setNewPersonaName(e.target.value)}
+                      placeholder="Name (e.g. Basil Fawlty)"
+                      className="w-full bg-stone-950 border border-stone-800 rounded-md px-2.5 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <input
+                      type="text"
+                      value={newPersonaSource}
+                      onChange={(e) => setNewPersonaSource(e.target.value)}
+                      placeholder="Show / Book / Role (optional)"
+                      className="w-full bg-stone-950 border border-stone-800 rounded-md px-2.5 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <button
+                      type="button"
+                      disabled={isResearchingPersonality || !newPersonaName.trim()}
+                      onClick={async () => {
+                        const created = await onResearchPersonality(
+                          newPersonaName.trim(),
+                          newPersonaSource.trim(),
+                          newPersonaNotes.trim()
+                        );
+                        if (created) {
+                          setNewPersonaName('');
+                          setNewPersonaSource('');
+                          setNewPersonaNotes('');
+                        }
+                      }}
+                      className="w-full px-3 py-1.5 rounded-md text-xs font-semibold bg-amber-400/90 hover:bg-amber-300 text-stone-950 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+                    >
+                      {isResearchingPersonality ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Researching...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Research Personality</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={newPersonaNotes}
+                  onChange={(e) => setNewPersonaNotes(e.target.value)}
+                  placeholder="Optional focus (e.g. sarcastic tone, Victorian wit, pub snobbery)"
+                  className="w-full bg-stone-950 border border-stone-800 rounded-md px-2.5 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
                 />
               </div>
             </div>

@@ -17,14 +17,21 @@ import {
   Sliders,
   Calendar,
   Layers,
-  Award
+  Award,
+  UserCheck,
+  Plus,
+  Loader2,
+  X
 } from 'lucide-react';
-import { Checkin, POST_TONES, PostTone } from '../types';
+import { Checkin, POST_TONES, PostTone, PersonalityProfile } from '../types';
 
 interface CheckinViewerProps {
   checkin: Checkin | null;
   defaultTone: PostTone;
-  onRegenerateCopy: (checkin: Checkin, tone: PostTone, customToneNotes?: string) => Promise<void>;
+  personalities: PersonalityProfile[];
+  defaultPersonality: string;
+  onRegenerateCopy: (checkin: Checkin, tone: PostTone, customToneNotes?: string, personality?: string) => Promise<void>;
+  onResearchPersonality?: (name: string, sourceWork?: string, notes?: string) => Promise<PersonalityProfile | null>;
   onUpdateDraftText?: (checkinId: string, platform: 'bluesky' | 'instagram' | 'facebook', value: string) => void;
   onPublishBluesky: (text: string, checkinId: string) => Promise<void>;
   onPublishInstagram: (caption: string, photoUrl: string | null, checkinId: string) => Promise<void>;
@@ -33,12 +40,16 @@ interface CheckinViewerProps {
   facebookHandle?: string;
   isGenerating: boolean;
   isPublishing: boolean;
+  isResearchingPersonality?: boolean;
 }
 
 export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   checkin,
   defaultTone,
+  personalities,
+  defaultPersonality,
   onRegenerateCopy,
+  onResearchPersonality,
   onUpdateDraftText,
   onPublishBluesky,
   onPublishInstagram,
@@ -47,17 +58,24 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   facebookHandle = 'hoplogger101@gmail.com',
   isGenerating,
   isPublishing,
+  isResearchingPersonality = false,
 }) => {
   const [activePlatform, setActivePlatform] = useState<'all' | 'bluesky' | 'instagram' | 'facebook'>('all');
   const [selectedTone, setSelectedTone] = useState<PostTone>(checkin?.tone || defaultTone || 'vibrant');
+  const [selectedPersonality, setSelectedPersonality] = useState<string>(checkin?.personality ?? defaultPersonality ?? 'none');
   const [customNotes, setCustomNotes] = useState<string>(checkin?.customToneNotes || '');
   const [blueskyDraft, setBlueskyDraft] = useState<string>(checkin?.blueskyPost?.text || '');
   const [instagramDraft, setInstagramDraft] = useState<string>(checkin?.instagramPost?.caption || '');
   const [facebookDraft, setFacebookDraft] = useState<string>(checkin?.facebookPost?.text || '');
   const [copiedType, setCopiedType] = useState<string | null>(null);
+  const [showResearchForm, setShowResearchForm] = useState(false);
+  const [researchName, setResearchName] = useState('');
+  const [researchSource, setResearchSource] = useState('');
+  const [researchNotes, setResearchNotes] = useState('');
 
   useEffect(() => {
     setSelectedTone(checkin?.tone || defaultTone || 'vibrant');
+    setSelectedPersonality(checkin?.personality ?? defaultPersonality ?? 'none');
     setCustomNotes(checkin?.customToneNotes || '');
     setBlueskyDraft(checkin?.blueskyPost?.text || '');
     setInstagramDraft(checkin?.instagramPost?.caption || '');
@@ -65,11 +83,13 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   }, [
     checkin?.id,
     checkin?.tone,
+    checkin?.personality,
     checkin?.customToneNotes,
     checkin?.blueskyPost?.text,
     checkin?.instagramPost?.caption,
     checkin?.facebookPost?.text,
-    defaultTone
+    defaultTone,
+    defaultPersonality
   ]);
 
   if (!checkin) {
@@ -91,6 +111,26 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   };
 
   const activeToneMeta = POST_TONES.find((t) => t.id === selectedTone) || POST_TONES[0];
+  const activePersona = selectedPersonality && selectedPersonality !== 'none'
+    ? personalities.find((p) => p.id === selectedPersonality) || null
+    : null;
+  const activePersonaLabel = activePersona
+    ? (activePersona.sourceWork ? `${activePersona.name} (${activePersona.sourceWork})` : activePersona.name)
+    : 'None';
+
+  const handleResearchAndApply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onResearchPersonality || !researchName.trim()) return;
+    const created = await onResearchPersonality(researchName.trim(), researchSource.trim(), researchNotes.trim());
+    if (created) {
+      setSelectedPersonality(created.id);
+      setShowResearchForm(false);
+      setResearchName('');
+      setResearchSource('');
+      setResearchNotes('');
+      await onRegenerateCopy(checkin, selectedTone, customNotes, created.id);
+    }
+  };
 
   const blueskyChars = blueskyDraft.length;
   const blueskyMax = 300;
@@ -115,6 +155,8 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
               <span aria-hidden="true">·</span>
               <span>Tone: <strong className="text-amber-400">{activeToneMeta.label}</strong></span>
               <span aria-hidden="true">·</span>
+              <span>Personality: <strong className={activePersona ? 'text-amber-300' : 'text-stone-300'}>{activePersonaLabel}</strong></span>
+              <span aria-hidden="true">·</span>
               <span>{checkin.source || 'Untappd Feed'}</span>
             </div>
           </div>
@@ -131,7 +173,7 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                 title={tone.description}
                 onClick={() => {
                   setSelectedTone(tone.id);
-                  onRegenerateCopy(checkin, tone.id, customNotes);
+                  onRegenerateCopy(checkin, tone.id, customNotes, selectedPersonality);
                 }}
                 disabled={isGenerating}
                 className={`px-2.5 py-1 rounded text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-60 ${
@@ -146,35 +188,152 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
           </div>
         </div>
 
-        {/* Optional Custom Tone / Direction Strip */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            onRegenerateCopy(checkin, selectedTone, customNotes);
-          }}
-          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-stone-900/70 border border-stone-800 rounded-lg px-3 py-2"
-        >
-          <span className="text-xs text-stone-400 whitespace-nowrap shrink-0">
-            {activeToneMeta.description}
-          </span>
-          <div className="flex items-center gap-2 flex-1 sm:justify-end">
-            <input
-              type="text"
-              value={customNotes}
-              onChange={(e) => setCustomNotes(e.target.value)}
-              maxLength={200}
-              placeholder="Optional direction (e.g. mention Friday night, add a pun)..."
-              className="w-full sm:max-w-sm bg-stone-950 border border-stone-800 rounded-md px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
-            />
-            <button
-              type="submit"
-              disabled={isGenerating}
-              className="px-3 py-1.5 rounded-md text-xs font-semibold bg-stone-800 hover:bg-stone-700 text-amber-300 border border-stone-700 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+        {/* Personality Selector & Style Direction Strip */}
+        <div className="bg-stone-900/70 border border-stone-800 rounded-lg px-3 py-2.5 space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="checkinPersonalitySelect" className="text-xs font-medium text-stone-300 flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                <UserCheck className="w-3.5 h-3.5 text-amber-400" />
+                <span>Write As Personality:</span>
+              </label>
+              <select
+                id="checkinPersonalitySelect"
+                value={selectedPersonality || 'none'}
+                disabled={isGenerating}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedPersonality(nextId);
+                  onRegenerateCopy(checkin, selectedTone, customNotes, nextId);
+                }}
+                className="bg-stone-950 border border-stone-800 rounded-md px-2.5 py-1.5 text-xs font-semibold text-amber-300 focus:outline-none focus:border-amber-400 cursor-pointer disabled:opacity-60"
+              >
+                <option value="none" className="bg-stone-900 text-stone-200">
+                  None (Standard First-Person Voice)
+                </option>
+                {personalities.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-stone-900 text-stone-100">
+                    {p.sourceWork ? `${p.name} — ${p.sourceWork}` : p.name}
+                  </option>
+                ))}
+              </select>
+
+              {onResearchPersonality && (
+                <button
+                  type="button"
+                  onClick={() => setShowResearchForm((v) => !v)}
+                  className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-700 flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  {showResearchForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5 text-amber-400" />}
+                  <span>{showResearchForm ? 'Close' : 'Research Character'}</span>
+                </button>
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onRegenerateCopy(checkin, selectedTone, customNotes, selectedPersonality);
+              }}
+              className="flex items-center gap-2 flex-1 lg:justify-end"
             >
-              {isGenerating ? 'Writing...' : 'Apply Style'}
-            </button>
+              <input
+                type="text"
+                value={customNotes}
+                onChange={(e) => setCustomNotes(e.target.value)}
+                maxLength={200}
+                placeholder="Optional extra note (e.g. mention Friday night, sharper banter)..."
+                className="w-full lg:max-w-xs bg-stone-950 border border-stone-800 rounded-md px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+              />
+              <button
+                type="submit"
+                disabled={isGenerating}
+                className="px-3 py-1.5 rounded-md text-xs font-semibold bg-stone-800 hover:bg-stone-700 text-amber-300 border border-stone-700 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {isGenerating ? 'Writing...' : 'Apply Style'}
+              </button>
+            </form>
           </div>
-        </form>
+
+          {activePersona && (
+            <div className="bg-stone-950/80 border border-amber-500/25 rounded-md px-3 py-2 text-xs text-stone-300 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-amber-300">
+                  Active Persona: {activePersonaLabel}
+                </span>
+                {activePersona.eraOrRole && (
+                  <span className="text-[11px] text-stone-400">{activePersona.eraOrRole}</span>
+                )}
+              </div>
+              <p className="text-[11px] text-stone-400 leading-relaxed">
+                <strong className="text-stone-300">Style &amp; Sarcasm:</strong> {activePersona.sarcasmAndHumour}
+              </p>
+            </div>
+          )}
+
+          {showResearchForm && onResearchPersonality && (
+            <form
+              onSubmit={handleResearchAndApply}
+              className="bg-stone-950 border border-stone-800 rounded-md p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
+            >
+              <div className="sm:col-span-4">
+                <label className="text-[11px] font-medium text-stone-300 block mb-1">
+                  Person or Character Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={researchName}
+                  onChange={(e) => setResearchName(e.target.value)}
+                  placeholder="e.g. Basil Fawlty or Oscar Wilde"
+                  className="w-full bg-stone-900 border border-stone-800 rounded px-2.5 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="text-[11px] font-medium text-stone-300 block mb-1">
+                  Show / Book / Era (optional)
+                </label>
+                <input
+                  type="text"
+                  value={researchSource}
+                  onChange={(e) => setResearchSource(e.target.value)}
+                  placeholder="e.g. Fawlty Towers"
+                  className="w-full bg-stone-900 border border-stone-800 rounded px-2.5 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="text-[11px] font-medium text-stone-300 block mb-1">
+                  Style Focus (optional)
+                </label>
+                <input
+                  type="text"
+                  value={researchNotes}
+                  onChange={(e) => setResearchNotes(e.target.value)}
+                  placeholder="e.g. dry sarcasm, pomposity"
+                  className="w-full bg-stone-900 border border-stone-800 rounded px-2.5 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={isResearchingPersonality || !researchName.trim()}
+                  className="w-full px-3 py-1.5 rounded text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-stone-950 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+                >
+                  {isResearchingPersonality ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Researching...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Research &amp; Apply</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       </div>
 
       {/* Main Comparison Grid */}
@@ -368,7 +527,7 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
             </div>
 
             <button
-              onClick={() => onRegenerateCopy(checkin, selectedTone, customNotes)}
+              onClick={() => onRegenerateCopy(checkin, selectedTone, customNotes, selectedPersonality)}
               disabled={isGenerating}
               className="px-3 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-stone-800 transition-colors flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
