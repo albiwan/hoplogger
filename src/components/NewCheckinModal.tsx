@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Beer, Sparkles } from 'lucide-react';
-import { POST_TONES, PostTone } from '../types';
+import { POST_TONES, PostTone, PersonalityProfile } from '../types';
 
 interface NewCheckinModalProps {
   isOpen: boolean;
@@ -8,6 +8,8 @@ interface NewCheckinModalProps {
   onSubmit: (checkinData: any) => Promise<void>;
   isSubmitting: boolean;
   defaultTone?: PostTone;
+  personalities?: PersonalityProfile[];
+  defaultPersonality?: string;
 }
 
 export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
@@ -16,6 +18,8 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
   onSubmit,
   isSubmitting,
   defaultTone = 'vibrant',
+  personalities = [],
+  defaultPersonality = 'none',
 }) => {
   const [beerName, setBeerName] = useState('Putty Double IPA');
   const [brewery, setBrewery] = useState('Verdant Brewing Co');
@@ -27,13 +31,15 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
   const [comment, setComment] = useState('The annual release that never misses! Intense mango pulp, crushed pineapple, candied citrus, and a lush velvety oat body.');
   const [photoUrl, setPhotoUrl] = useState<string | null>('/src/assets/images/hoplogger_beer_checkin_1796988919375.jpg');
   const [tone, setTone] = useState<PostTone>(defaultTone);
+  const [personality, setPersonality] = useState<string>(defaultPersonality || 'none');
   const [customToneNotes, setCustomToneNotes] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       setTone(defaultTone);
+      setPersonality(defaultPersonality || 'none');
     }
-  }, [isOpen, defaultTone]);
+  }, [isOpen, defaultTone, defaultPersonality]);
 
   if (!isOpen) return null;
 
@@ -57,6 +63,7 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
       comment,
       photoUrl,
       tone,
+      personality,
       customToneNotes,
     });
     onClose();
@@ -214,6 +221,24 @@ export const NewCheckinModal: React.FC<NewCheckinModalProps> = ({
             </div>
 
             <div>
+              <label className="text-xs font-medium text-stone-300 block mb-1">
+                Writing Personality
+              </label>
+              <select
+                value={personality}
+                onChange={(e) => setPersonality(e.target.value)}
+                className="w-full bg-stone-950 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-100 focus:outline-none focus:border-amber-400"
+              >
+                <option value="none">None (Standard Voice)</option>
+                {personalities.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.sourceWork ? `${p.name} (${p.sourceWork})` : p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
               <label className="text-xs font-medium text-stone-300 block mb-1">
                 Optional Style Note
               </label>

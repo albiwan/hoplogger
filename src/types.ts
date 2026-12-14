@@ -51,8 +51,26 @@ export const POST_TONES: { id: PostTone; label: string; description: string }[] 
   { id: 'short', label: 'Short & Punchy', description: 'Crisp, fast, minimal highlight' },
 ];
 
+export interface PersonalityProfile {
+  id: string;
+  name: string;
+  sourceWork?: string;
+  eraOrRole?: string;
+  summary: string;
+  toneAndCadence: string;
+  sarcasmAndHumour: string;
+  vocabularyAndIdioms: string;
+  signaturePhrases: string[];
+  systemInstruction: string;
+  sampleOpening?: string;
+  sources?: { title: string; uri: string }[];
+  researchedAt: string;
+  isBuiltIn?: boolean;
+}
+
 export interface ContentPreferences {
   defaultTone: PostTone;
+  defaultPersonality?: string;
   customToneNotes?: string;
 }
 
@@ -158,6 +176,8 @@ export interface Checkin {
   userDisplayName: string;
   badges?: string[];
   tone?: PostTone;
+  personality?: string;
+  personalityLabel?: string;
   customToneNotes?: string;
   hookTitle?: string;
   tastingSummary?: string;
