@@ -74,9 +74,15 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
   const hasBlueskyDraft = Boolean(selectedCheckin?.blueskyPost?.text?.trim());
   const hasInstaDraft = Boolean(selectedCheckin?.photoUrl && selectedCheckin?.instagramPost?.caption?.trim());
   const hasFacebookDraft = Boolean(selectedCheckin?.facebookPost?.text?.trim());
-  const isBlueskyPublished = selectedCheckin?.blueskyPost?.status === 'published';
-  const isInstaPublished = selectedCheckin?.instagramPost?.status === 'published';
-  const isFacebookPublished = selectedCheckin?.facebookPost?.status === 'published';
+  const isBlueskyPublished =
+    selectedCheckin?.blueskyPost?.status === 'published' ||
+    Boolean(selectedCheckin?.postedPlatforms?.includes('bluesky'));
+  const isInstaPublished =
+    selectedCheckin?.instagramPost?.status === 'published' ||
+    Boolean(selectedCheckin?.postedPlatforms?.includes('instagram'));
+  const isFacebookPublished =
+    selectedCheckin?.facebookPost?.status === 'published' ||
+    Boolean(selectedCheckin?.postedPlatforms?.includes('facebook'));
 
   const stages = [
     {
@@ -111,10 +117,10 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
           ? 'Draft + photo ready'
           : 'Draft ready to post'
         : 'Needs Stage 2 draft',
-      actionLabel: isPublishingStage ? 'Posting...' : isBlueskyPublished ? 'Re-post' : 'Run Stage 3',
+      actionLabel: isPublishingStage ? 'Posting...' : isBlueskyPublished ? 'Already Posted' : 'Run Stage 3',
       onAction: onRunStageBluesky,
       busy: isPublishingStage,
-      disabled: isRunning || isPublishingStage || !hasBlueskyDraft,
+      disabled: isRunning || isPublishingStage || !hasBlueskyDraft || isBlueskyPublished,
       completed: isBlueskyPublished,
     },
     {
@@ -133,10 +139,10 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
         : hasInstaDraft
         ? 'Photo + caption ready'
         : 'Needs Stage 2 draft',
-      actionLabel: isPublishingStage ? 'Posting...' : !selectedCheckin?.photoUrl ? 'No Photo' : isInstaPublished ? 'Re-post' : 'Run Stage 4',
+      actionLabel: isPublishingStage ? 'Posting...' : isInstaPublished ? 'Already Posted' : !selectedCheckin?.photoUrl ? 'No Photo' : 'Run Stage 4',
       onAction: onRunStageInstagram,
       busy: isPublishingStage,
-      disabled: isRunning || isPublishingStage || !hasInstaDraft,
+      disabled: isRunning || isPublishingStage || !hasInstaDraft || isInstaPublished,
       completed: isInstaPublished,
     },
     {
@@ -155,10 +161,10 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
           ? 'Draft + photo ready'
           : 'Text draft ready'
         : 'Needs Stage 2 draft',
-      actionLabel: isPublishingStage ? 'Posting...' : isFacebookPublished ? 'Re-post' : 'Run Stage 5',
+      actionLabel: isPublishingStage ? 'Posting...' : isFacebookPublished ? 'Already Posted' : 'Run Stage 5',
       onAction: onRunStageFacebook,
       busy: isPublishingStage,
-      disabled: isRunning || isPublishingStage || !hasFacebookDraft,
+      disabled: isRunning || isPublishingStage || !hasFacebookDraft || isFacebookPublished,
       completed: isFacebookPublished,
     },
   ];

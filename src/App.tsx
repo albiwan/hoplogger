@@ -8,11 +8,13 @@ import { CredentialsModal } from './components/CredentialsModal';
 import { NewCheckinModal } from './components/NewCheckinModal';
 import { PulledCheckinsList } from './components/PulledCheckinsList';
 import { BlueskyCommentsPanel } from './components/BlueskyCommentsPanel';
-import { Checkin, AppCredentials, AgentLog, POST_TONES, PostTone, BlueskyCommentItem, PersonalityProfile } from './types';
+import { PostedBeersTracker } from './components/PostedBeersTracker';
+import { Checkin, AppCredentials, AgentLog, POST_TONES, PostTone, BlueskyCommentItem, PersonalityProfile, PostedTrackerData } from './types';
 import { Beer, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
 export default function App() {
   const [checkins, setCheckins] = useState<Checkin[]>([]);
+  const [postedTracker, setPostedTracker] = useState<PostedTrackerData | null>(null);
   const [selectedCheckin, setSelectedCheckin] = useState<Checkin | null>(null);
   const [credentials, setCredentials] = useState<AppCredentials | null>(null);
   const [personalities, setPersonalities] = useState<PersonalityProfile[]>([]);
@@ -70,12 +72,13 @@ export default function App() {
   // Load initial data
   const fetchData = async () => {
     try {
-      const [checkinsRes, credsRes, logsRes, commentsRes, personalitiesRes] = await Promise.all([
+      const [checkinsRes, credsRes, logsRes, commentsRes, personalitiesRes, postedRes] = await Promise.all([
         fetch('/api/checkins'),
         fetch('/api/credentials'),
         fetch('/api/logs'),
         fetch('/api/bluesky/comments'),
         fetch('/api/personalities'),
+        fetch('/api/posted-checkins'),
       ]);
 
       if (checkinsRes.ok) {
@@ -108,6 +111,11 @@ export default function App() {
         const pData = await personalitiesRes.json();
         setPersonalities(pData.personalities || []);
       }
+
+      if (postedRes.ok) {
+        const ptData = await postedRes.json();
+        setPostedTracker(ptData.postedCheckins || ptData || null);
+      }
     } catch (e) {
       console.error('Error fetching Hoplogger initial state:', e);
     }
@@ -115,7 +123,7 @@ export default function App() {
 
   useEffect(() => {
     fetchData();
-    // Refresh logs, check-ins, and Bluesky comments every 12 seconds in background
+    // Refresh logs, check-ins, posted tracker, and Bluesky comments every 12 seconds in background
     const interval = setInterval(() => {
       fetch('/api/logs')
         .then((res) => res.json())
@@ -124,6 +132,10 @@ export default function App() {
       fetch('/api/checkins')
         .then((res) => res.json())
         .then((data) => setCheckins(data.checkins || []))
+        .catch(() => {});
+      fetch('/api/posted-checkins')
+        .then((res) => res.json())
+        .then((data) => setPostedTracker(data.postedCheckins || data || null))
         .catch(() => {});
       fetch('/api/bluesky/comments')
         .then((res) => res.json())
@@ -590,6 +602,7 @@ export default function App() {
             : {
                 ...c,
                 alreadyPosted: true,
+                postedPlatforms: Array.from(new Set([...(c.postedPlatforms || []), 'bluesky'])),
                 blueskyPost: {
                   ...(c.blueskyPost || { text }),
                   text,
@@ -607,6 +620,9 @@ export default function App() {
 
         setSelectedCheckin((prev) => (prev ? applyBlueskyPublish(prev) : prev));
         setPulledCheckins((prev) => prev.map(applyBlueskyPublish));
+        await fetchData();
+      } else if (res.status === 409 || data.duplicateBlocked) {
+        showToast(data.error || 'Duplicate blocked: this check-in has already been posted to Bluesky.', 'info');
         await fetchData();
       } else {
         showToast(`Bluesky publish failed: ${data.error || 'Unknown error'}`, 'error');
@@ -667,6 +683,9 @@ export default function App() {
           );
         }
         await fetchData();
+      } else if (res.status === 409 || data.duplicateBlocked) {
+        showToast(data.error || 'Duplicate blocked: this check-in has already been posted to Instagram.', 'info');
+        await fetchData();
       } else {
         showToast(data.error || 'Instagram publish could not be completed.', 'error');
         await fetchData();
@@ -724,6 +743,9 @@ export default function App() {
         showToast(
           `Stage 5: Published to Facebook${hasImg ? ' with photo' : ''}${data.result?.verified ? ' and verified live!' : '!'}`
         );
+        await fetchData();
+      } else if (res.status === 409 || data.duplicateBlocked) {
+        showToast(data.error || 'Duplicate blocked: this check-in has already been posted to Facebook.', 'info');
         await fetchData();
       } else {
         showToast(data.error || 'Facebook publish could not be completed.', 'error');
@@ -834,6 +856,9 @@ export default function App() {
         setCheckins((prev) => [data.checkin, ...prev]);
         setSelectedCheckin(data.checkin);
         showToast(`Created & published check-in for "${data.checkin.beerName}"!`);
+        await fetchData();
+      } else if (res.status === 409 || data.duplicateBlocked) {
+        showToast(data.error || 'Duplicate blocked: this beer check-in has already been posted.', 'info');
         await fetchData();
       } else {
         showToast(`Failed to add check-in: ${data.error || 'Please try again.'}`, 'error');
@@ -992,6 +1017,7 @@ export default function App() {
         onToggleTheme={() => setIsDarkMode(!isDarkMode)}
         untappdUser={credentials?.untappd?.username || 'Albiwan'}
         pendingBlueskyComments={pendingBlueskyComments}
+        postedCount={postedTracker?.summary?.totalPosted ?? postedTracker?.history?.length ?? 0}
       />
 
       {/* Main Content Viewport */}
@@ -1082,6 +1108,20 @@ export default function App() {
               isResearchingPersonality={isResearchingPersonality}
             />
 
+            <PostedBeersTracker
+              tracker={postedTracker}
+              compact
+              onInspectCheckin={(checkinId) => {
+                const match =
+                  checkins.find((c) => c.id === checkinId) ||
+                  pulledCheckins.find((c) => c.id === checkinId);
+                if (match) {
+                  setSelectedCheckin(match);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              }}
+            />
+
             <BlueskyCommentsPanel
               comments={blueskyComments}
               lastCheckedAt={lastCommentsCheckedAt}
@@ -1105,6 +1145,25 @@ export default function App() {
               onSelectCheckin={(c) => {
                 setSelectedCheckin(c);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          </div>
+        )}
+
+        {/* Tab: Dedicated Posted Beers Tracker */}
+        {activeTab === 'tracker' && (
+          <div className="space-y-6">
+            <PostedBeersTracker
+              tracker={postedTracker}
+              onInspectCheckin={(checkinId) => {
+                const match =
+                  checkins.find((c) => c.id === checkinId) ||
+                  pulledCheckins.find((c) => c.id === checkinId);
+                if (match) {
+                  setSelectedCheckin(match);
+                  setActiveTab('dashboard');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
               }}
             />
           </div>
