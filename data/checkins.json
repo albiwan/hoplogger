@@ -20,7 +20,7 @@
     "untappdUrl": "https://untappd.com/user/Albiwan/checkin/1621111974",
     "source": "live_web",
     "status": "processed",
-    "alreadyPosted": false,
+    "alreadyPosted": true,
     "tone": "vibrant",
     "customToneNotes": "",
     "hookTitle": "Festive Bruges Winter Ale",
@@ -47,7 +47,10 @@
       "text": "Cheers from Huisbrouwerij De Halve Maan in Bruges, Belgium! 🍺✨ I'm currently tucking into a glass of Straffe Hendrik Xmas Blend (2026) by Brouwerij De Halve Maan—a hefty 11% Winter Ale. It wasn't quite as spicy as I'd hoped at first, but as it warmed up, the flavours really improved and opened up nicely. I reckon it could be a little sweeter, so I'm giving it a solid 3.25 out of 5 stars. Have any of you tried this year's blend yet, or do you have a go-to Belgian winter beer I should order next? 🍻 #BrouwerijDeHalveMaan #HuisbrouwerijDeHalveMaan #Bruges #BelgianBeer #CraftBeer",
       "mediaUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_12/568089bb559c0bbbf72556dd4339ffb2_c_1621111974_raw.jpg",
       "hasImage": true
-    }
+    },
+    "postedPlatforms": [
+      "bluesky"
+    ]
   },
   {
     "id": "1620601602",

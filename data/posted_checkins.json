@@ -1,4 +1,38 @@
 {
-  "postedIds": [],
-  "history": []
+  "postedIds": [
+    "1621111974"
+  ],
+  "duplicatesBlocked": 0,
+  "lastBlocked": null,
+  "history": [
+    {
+      "id": "1621111974",
+      "beerName": "Straffe Hendrik Xmas Blend (2026)",
+      "brewery": "Brouwerij De Halve Maan",
+      "style": "Winter Ale",
+      "abv": "11%",
+      "rating": 3.25,
+      "venue": "Huisbrouwerij De Halve Maan",
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "photoUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_12/568089bb559c0bbbf72556dd4339ffb2_c_1621111974_raw.jpg",
+      "checkinDate": "2026-12-12T15:25:29.000Z",
+      "untappdUrl": "https://untappd.com/user/Albiwan/checkin/1621111974",
+      "postedAt": "2026-12-13T10:58:06.262Z",
+      "firstPostedAt": "2026-12-13T10:58:06.262Z",
+      "platforms": [
+        "bluesky"
+      ],
+      "hasPhoto": true,
+      "platformDetails": {
+        "bluesky": {
+          "status": "published",
+          "postedAt": "2026-12-13T10:58:06.262Z",
+          "url": "https://bsky.app/profile/hoplogger.bsky.social/post/3n4kbageer52r",
+          "postId": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n4kbageer52r",
+          "hasImage": true,
+          "verified": true
+        }
+      }
+    }
+  ]
 }

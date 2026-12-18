@@ -187,6 +187,55 @@ export interface Checkin {
   source?: string;
   status?: string;
   alreadyPosted?: boolean;
+  postedPlatforms?: ('bluesky' | 'instagram' | 'facebook')[];
+}
+
+export interface PostedPlatformDetail {
+  status: 'published';
+  postedAt: string;
+  url?: string | null;
+  postId?: string | null;
+  hasImage?: boolean;
+  verified?: boolean;
+}
+
+export interface PostedCheckinRecord {
+  id: string;
+  beerName: string;
+  brewery?: string | null;
+  style?: string | null;
+  abv?: string | null;
+  rating?: number | null;
+  venue?: string | null;
+  venueLocation?: string | null;
+  photoUrl?: string | null;
+  checkinDate?: string | null;
+  untappdUrl?: string | null;
+  postedAt: string;
+  firstPostedAt?: string;
+  platforms: ('bluesky' | 'instagram' | 'facebook')[];
+  hasPhoto: boolean;
+  platformDetails?: Partial<Record<'bluesky' | 'instagram' | 'facebook', PostedPlatformDetail>>;
+}
+
+export interface PostedTrackerData {
+  postedIds: string[];
+  history: PostedCheckinRecord[];
+  duplicatesBlocked: number;
+  lastBlocked?: {
+    checkinId: string;
+    beerName: string;
+    platform: string;
+    blockedAt: string;
+    reason: string;
+  } | null;
+  summary: {
+    totalPosted: number;
+    blueskyCount: number;
+    instagramCount: number;
+    facebookCount: number;
+    duplicatesBlocked: number;
+  };
 }
 
 export interface BeerLookupDetails {

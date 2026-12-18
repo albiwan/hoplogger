@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar, RefreshCw, Beer, MapPin, Star, Image, FileText, CheckCircle2, Sparkles, ArrowRight, AlertTriangle } from 'lucide-react';
+import { Calendar, RefreshCw, Beer, MapPin, Star, Image, FileText, Sparkles, ArrowRight, AlertTriangle, Lock } from 'lucide-react';
 import { Checkin } from '../types';
 
 interface PulledCheckinsListProps {
@@ -129,9 +129,15 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
           <div className="divide-y divide-stone-800/80">
           {checkins.map((item) => {
             const isSelected = item.id === selectedCheckinId;
-            const isBlueskyPublished = item.blueskyPost?.status === 'published';
-            const isInstaPublished = item.instagramPost?.status === 'published';
-            const isFacebookPublished = item.facebookPost?.status === 'published';
+            const isBlueskyPublished =
+              item.blueskyPost?.status === 'published' ||
+              Boolean(item.postedPlatforms?.includes('bluesky'));
+            const isInstaPublished =
+              item.instagramPost?.status === 'published' ||
+              Boolean(item.postedPlatforms?.includes('instagram'));
+            const isFacebookPublished =
+              item.facebookPost?.status === 'published' ||
+              Boolean(item.postedPlatforms?.includes('facebook'));
             const hasDraft = Boolean(
               item.blueskyPost?.text || item.instagramPost?.caption || item.facebookPost?.text
             );
@@ -206,10 +212,10 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
                 <div className="flex flex-wrap items-center gap-3 shrink-0 lg:pl-4">
                   <div className="text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0">
                     {isBlueskyPublished || isInstaPublished || isFacebookPublished || item.alreadyPosted ? (
-                      <span className="text-emerald-400 flex items-center gap-1 font-medium">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span className="text-emerald-300 bg-emerald-950/60 border border-emerald-800/60 px-2 py-0.5 rounded flex items-center gap-1 font-medium">
+                        <Lock className="w-3 h-3" />
                         <span>
-                          Posted
+                          Already Posted
                           {isBlueskyPublished || isInstaPublished || isFacebookPublished
                             ? ` (${[
                                 isBlueskyPublished ? 'Bluesky' : '',
@@ -217,7 +223,7 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
                                 isFacebookPublished ? 'Facebook' : ''
                               ]
                                 .filter(Boolean)
-                                .join(' & ')})`
+                                .join(', ')})`
                             : ''}
                         </span>
                       </span>

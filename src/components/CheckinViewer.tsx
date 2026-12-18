@@ -21,7 +21,8 @@ import {
   UserCheck,
   Plus,
   Loader2,
-  X
+  X,
+  Lock
 } from 'lucide-react';
 import { Checkin, POST_TONES, PostTone, PersonalityProfile } from '../types';
 
@@ -135,6 +136,22 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   const blueskyChars = blueskyDraft.length;
   const blueskyMax = 300;
   const charPercentage = Math.min(100, Math.round((blueskyChars / blueskyMax) * 100));
+
+  const isBlueskyPosted =
+    checkin.blueskyPost?.status === 'published' ||
+    Boolean(checkin.postedPlatforms?.includes('bluesky'));
+  const isInstagramPosted =
+    checkin.instagramPost?.status === 'published' ||
+    Boolean(checkin.postedPlatforms?.includes('instagram'));
+  const isFacebookPosted =
+    checkin.facebookPost?.status === 'published' ||
+    Boolean(checkin.postedPlatforms?.includes('facebook'));
+  const postedPlatformLabels = [
+    isBlueskyPosted ? 'Bluesky' : '',
+    isInstagramPosted ? 'Instagram' : '',
+    isFacebookPosted ? 'Facebook' : ''
+  ].filter(Boolean);
+  const isAnyPlatformPosted = postedPlatformLabels.length > 0 || Boolean(checkin.alreadyPosted);
 
   return (
     <div className="space-y-4">
@@ -335,6 +352,21 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
           )}
         </div>
       </div>
+
+      {isAnyPlatformPosted && (
+        <div className="bg-emerald-950/35 border border-emerald-800/60 rounded-xl px-4 py-3 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Lock className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>
+              <strong className="text-emerald-100">Already posted to social media</strong>
+              {postedPlatformLabels.length > 0 ? ` (${postedPlatformLabels.join(', ')})` : ''}. Duplicate posting is permanently blocked for this Untappd check-in.
+            </span>
+          </div>
+          <span className="font-mono text-[11px] text-emerald-300">
+            ID: {checkin.id}
+          </span>
+        </div>
+      )}
 
       {/* Main Comparison Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -676,11 +708,15 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
 
                   <button
                     onClick={() => onPublishBluesky(blueskyDraft, checkin.id)}
-                    disabled={isPublishing || !blueskyDraft.trim()}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-500 hover:bg-blue-400 active:bg-blue-600 text-white transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                    disabled={isPublishing || !blueskyDraft.trim() || isBlueskyPosted}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 ${
+                      isBlueskyPosted
+                        ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/70 cursor-not-allowed'
+                        : 'bg-blue-500 hover:bg-blue-400 active:bg-blue-600 text-white disabled:opacity-50 cursor-pointer'
+                    }`}
                   >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{checkin.blueskyPost?.status === 'published' ? 'Re-post Bluesky (Stage 3)' : 'Post to Bluesky (Stage 3)'}</span>
+                    {isBlueskyPosted ? <Lock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+                    <span>{isBlueskyPosted ? 'Already Posted · Locked' : 'Post to Bluesky (Stage 3)'}</span>
                   </button>
                 </div>
               </div>
@@ -846,16 +882,26 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                         checkin.id
                       )
                     }
-                    disabled={isPublishing || !checkin.photoUrl || !instagramDraft.trim()}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
-                    title={!checkin.photoUrl ? 'Skipped: No photo attached' : 'Post to Instagram'}
+                    disabled={isPublishing || !checkin.photoUrl || !instagramDraft.trim() || isInstagramPosted}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 ${
+                      isInstagramPosted
+                        ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/70 cursor-not-allowed'
+                        : 'bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer'
+                    }`}
+                    title={
+                      isInstagramPosted
+                        ? 'Already posted to Instagram — duplicate blocked'
+                        : !checkin.photoUrl
+                        ? 'Skipped: No photo attached'
+                        : 'Post to Instagram'
+                    }
                   >
-                    <Send className="w-3.5 h-3.5" />
+                    {isInstagramPosted ? <Lock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
                     <span>
-                      {!checkin.photoUrl
+                      {isInstagramPosted
+                        ? 'Already Posted · Locked'
+                        : !checkin.photoUrl
                         ? 'Skipped (No Photo)'
-                        : checkin.instagramPost?.status === 'published'
-                        ? 'Re-post Instagram (Stage 4)'
                         : 'Post to Instagram (Stage 4)'}
                     </span>
                   </button>
@@ -1008,13 +1054,22 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                         checkin.id
                       )
                     }
-                    disabled={isPublishing || !facebookDraft.trim()}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white transition-all flex items-center gap-1.5 shadow-sm disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
+                    disabled={isPublishing || !facebookDraft.trim() || isFacebookPosted}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 ${
+                      isFacebookPosted
+                        ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/70 cursor-not-allowed'
+                        : 'bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer'
+                    }`}
+                    title={
+                      isFacebookPosted
+                        ? 'Already posted to Facebook — duplicate blocked'
+                        : 'Post to Facebook'
+                    }
                   >
-                    <Send className="w-3.5 h-3.5" />
+                    {isFacebookPosted ? <Lock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
                     <span>
-                      {checkin.facebookPost?.status === 'published'
-                        ? 'Re-post Facebook (Stage 5)'
+                      {isFacebookPosted
+                        ? 'Already Posted · Locked'
                         : 'Post to Facebook (Stage 5)'}
                     </span>
                   </button>

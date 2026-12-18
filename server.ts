@@ -187,62 +187,508 @@ function saveCheckins(data: any[]) {
   fs.writeFileSync(CHECKINS_FILE, JSON.stringify(data, null, 2), 'utf-8');
 }
 
-// Helpers to maintain log of posted checkins to prevent repetition
-function getPostedCheckins(): { postedIds: string[]; history: any[] } {
+// Helpers to maintain authoritative registry of posted check-ins and block duplicate social posts
+type SocialPlatformKey = 'bluesky' | 'instagram' | 'facebook';
+
+interface PostedPlatformDetail {
+  status: 'published';
+  postedAt: string;
+  url?: string | null;
+  postId?: string | null;
+  hasImage?: boolean;
+  verified?: boolean;
+}
+
+interface PostedCheckinRecord {
+  id: string;
+  beerName: string;
+  brewery?: string | null;
+  style?: string | null;
+  abv?: string | null;
+  rating?: number | null;
+  venue?: string | null;
+  venueLocation?: string | null;
+  photoUrl?: string | null;
+  checkinDate?: string | null;
+  untappdUrl?: string | null;
+  postedAt: string;
+  firstPostedAt?: string;
+  platforms: SocialPlatformKey[];
+  hasPhoto: boolean;
+  platformDetails?: Partial<Record<SocialPlatformKey, PostedPlatformDetail>>;
+}
+
+interface PostedCheckinsFileState {
+  postedIds: string[];
+  duplicatesBlocked: number;
+  lastBlocked: {
+    checkinId: string;
+    beerName: string;
+    platform: string;
+    blockedAt: string;
+    reason: string;
+  } | null;
+  history: PostedCheckinRecord[];
+}
+
+// In-memory concurrency mutexes to prevent race-condition duplicate publishes
+const inFlightPublishes = new Set<string>();
+let isAgentLoopRunning = false;
+
+function normalizeSocialPlatformList(raw: any): SocialPlatformKey[] {
+  if (!Array.isArray(raw)) return [];
+  const allowed: SocialPlatformKey[] = ['bluesky', 'instagram', 'facebook'];
+  return Array.from(
+    new Set(
+      raw
+        .map((p) => String(p || '').toLowerCase())
+        .filter((p): p is SocialPlatformKey => (allowed as string[]).includes(p))
+    )
+  );
+}
+
+function readRawPostedCheckins(): PostedCheckinsFileState {
   if (fs.existsSync(POSTED_CHECKINS_FILE)) {
     try {
-      return JSON.parse(fs.readFileSync(POSTED_CHECKINS_FILE, 'utf-8'));
+      const parsed = JSON.parse(fs.readFileSync(POSTED_CHECKINS_FILE, 'utf-8'));
+      return {
+        postedIds: Array.isArray(parsed?.postedIds) ? Array.from(new Set(parsed.postedIds.map(String))) : [],
+        duplicatesBlocked: typeof parsed?.duplicatesBlocked === 'number' ? parsed.duplicatesBlocked : 0,
+        lastBlocked: parsed?.lastBlocked || null,
+        history: Array.isArray(parsed?.history) ? parsed.history : []
+      };
     } catch (e) {
       console.error('Error reading posted checkins file:', e);
     }
   }
-  const defaultData: { postedIds: string[]; history: any[] } = { postedIds: [], history: [] };
+  const defaultData: PostedCheckinsFileState = {
+    postedIds: [],
+    duplicatesBlocked: 0,
+    lastBlocked: null,
+    history: []
+  };
   fs.writeFileSync(POSTED_CHECKINS_FILE, JSON.stringify(defaultData, null, 2), 'utf-8');
   return defaultData;
 }
 
-function isCheckinAlreadyPosted(checkinId: string): boolean {
-  const data = getPostedCheckins();
-  return Array.isArray(data.postedIds) && data.postedIds.includes(checkinId);
+function savePostedCheckins(state: PostedCheckinsFileState) {
+  fs.writeFileSync(POSTED_CHECKINS_FILE, JSON.stringify(state, null, 2), 'utf-8');
 }
 
-function recordPostedCheckin(checkinId: string, beerName: string, platforms: string[], hasPhoto: boolean) {
-  const data = getPostedCheckins();
-  if (!Array.isArray(data.postedIds)) {
-    data.postedIds = [];
+function extractArchivePublishedDetails(checkin: any): Partial<Record<SocialPlatformKey, PostedPlatformDetail>> {
+  const details: Partial<Record<SocialPlatformKey, PostedPlatformDetail>> = {};
+  if (checkin?.blueskyPost?.status === 'published') {
+    details.bluesky = {
+      status: 'published',
+      postedAt: checkin.blueskyPost.postedAt || checkin.checkinDate || new Date().toISOString(),
+      url: checkin.blueskyPost.postUrl || null,
+      postId: checkin.blueskyPost.uri || null,
+      hasImage: Boolean(checkin.blueskyPost.hasImage || checkin.blueskyPost.mediaUrl),
+      verified: Boolean(checkin.blueskyPost.verified)
+    };
   }
-  if (!Array.isArray(data.history)) {
-    data.history = [];
+  if (checkin?.instagramPost?.status === 'published') {
+    details.instagram = {
+      status: 'published',
+      postedAt: checkin.instagramPost.postedAt || checkin.checkinDate || new Date().toISOString(),
+      url: checkin.instagramPost.permalink || null,
+      postId: checkin.instagramPost.mediaId || null,
+      hasImage: Boolean(checkin.instagramPost.mediaUrl || checkin.photoUrl),
+      verified: Boolean(checkin.instagramPost.verified)
+    };
   }
-  if (!data.postedIds.includes(checkinId)) {
-    data.postedIds.push(checkinId);
+  if (checkin?.facebookPost?.status === 'published') {
+    details.facebook = {
+      status: 'published',
+      postedAt: checkin.facebookPost.postedAt || checkin.checkinDate || new Date().toISOString(),
+      url: checkin.facebookPost.permalink || null,
+      postId: checkin.facebookPost.postId || null,
+      hasImage: Boolean(checkin.facebookPost.hasImage || checkin.facebookPost.mediaUrl),
+      verified: Boolean(checkin.facebookPost.verified)
+    };
   }
-  const existingIdx = data.history.findIndex((h: any) => h.id === checkinId);
+  return details;
+}
+
+function buildUntappdCheckinUrl(checkin: any): string | null {
+  if (checkin?.untappdUrl) return checkin.untappdUrl;
+  const id = String(checkin?.id || '');
+  if (/^\d+$/.test(id)) {
+    return `https://untappd.com/user/${checkin?.userHandle || 'Albiwan'}/checkin/${id}`;
+  }
+  return null;
+}
+
+function syncPostedCheckinsWithArchive(): PostedCheckinsFileState {
+  const state = readRawPostedCheckins();
+  const archive = getCheckins();
+  let stateChanged = false;
+  let archiveChanged = false;
+
+  const historyMap = new Map<string, PostedCheckinRecord>();
+  for (const rawEntry of state.history) {
+    if (!rawEntry?.id) continue;
+    const id = String(rawEntry.id);
+    const platforms = normalizeSocialPlatformList(rawEntry.platforms);
+    historyMap.set(id, {
+      ...rawEntry,
+      id,
+      beerName: rawEntry.beerName || 'Untappd Check-in',
+      postedAt: rawEntry.postedAt || new Date().toISOString(),
+      firstPostedAt: rawEntry.firstPostedAt || rawEntry.postedAt || new Date().toISOString(),
+      platforms,
+      hasPhoto: Boolean(rawEntry.hasPhoto || rawEntry.photoUrl),
+      platformDetails: rawEntry.platformDetails || {}
+    });
+    if (!state.postedIds.includes(id)) {
+      state.postedIds.push(id);
+      stateChanged = true;
+    }
+  }
+
+  for (const checkin of archive) {
+    if (!checkin?.id) continue;
+    const id = String(checkin.id);
+    const archiveDetails = extractArchivePublishedDetails(checkin);
+    const archivePlatforms = Object.keys(archiveDetails) as SocialPlatformKey[];
+
+    const existing = historyMap.get(id);
+    if (archivePlatforms.length > 0) {
+      if (!state.postedIds.includes(id)) {
+        state.postedIds.push(id);
+        stateChanged = true;
+      }
+
+      if (existing) {
+        const mergedPlatforms = normalizeSocialPlatformList([...existing.platforms, ...archivePlatforms]);
+        const mergedDetails: Partial<Record<SocialPlatformKey, PostedPlatformDetail>> = {
+          ...(existing.platformDetails || {})
+        };
+        let entryUpdated = mergedPlatforms.length !== existing.platforms.length;
+
+        for (const platform of archivePlatforms) {
+          if (!mergedDetails[platform] && archiveDetails[platform]) {
+            mergedDetails[platform] = archiveDetails[platform];
+            entryUpdated = true;
+          }
+        }
+
+        const timestamps = Object.values(mergedDetails)
+          .map((d) => d?.postedAt)
+          .filter((t): t is string => Boolean(t))
+          .sort();
+
+        const enrichedEntry: PostedCheckinRecord = {
+          ...existing,
+          beerName: existing.beerName || checkin.beerName || 'Untappd Check-in',
+          brewery: existing.brewery ?? checkin.brewery ?? null,
+          style: existing.style ?? checkin.style ?? null,
+          abv: existing.abv ?? checkin.abv ?? null,
+          rating: existing.rating ?? (typeof checkin.rating === 'number' ? checkin.rating : null),
+          venue: existing.venue ?? checkin.venue ?? null,
+          venueLocation: existing.venueLocation ?? checkin.venueLocation ?? null,
+          photoUrl: existing.photoUrl ?? checkin.photoUrl ?? null,
+          checkinDate: existing.checkinDate ?? checkin.checkinDate ?? null,
+          untappdUrl: existing.untappdUrl ?? buildUntappdCheckinUrl(checkin),
+          hasPhoto: Boolean(existing.hasPhoto || checkin.photoUrl),
+          platforms: mergedPlatforms,
+          platformDetails: mergedDetails,
+          firstPostedAt: existing.firstPostedAt || timestamps[0] || existing.postedAt,
+          postedAt: timestamps[timestamps.length - 1] || existing.postedAt
+        };
+
+        if (
+          entryUpdated ||
+          enrichedEntry.brewery !== existing.brewery ||
+          enrichedEntry.venue !== existing.venue ||
+          enrichedEntry.photoUrl !== existing.photoUrl ||
+          enrichedEntry.untappdUrl !== existing.untappdUrl ||
+          enrichedEntry.firstPostedAt !== existing.firstPostedAt
+        ) {
+          historyMap.set(id, enrichedEntry);
+          stateChanged = true;
+        }
+      } else {
+        const timestamps = Object.values(archiveDetails)
+          .map((d) => d?.postedAt)
+          .filter((t): t is string => Boolean(t))
+          .sort();
+        const firstTs = timestamps[0] || new Date().toISOString();
+        const lastTs = timestamps[timestamps.length - 1] || firstTs;
+
+        historyMap.set(id, {
+          id,
+          beerName: checkin.beerName || 'Untappd Check-in',
+          brewery: checkin.brewery || null,
+          style: checkin.style || null,
+          abv: checkin.abv || null,
+          rating: typeof checkin.rating === 'number' ? checkin.rating : null,
+          venue: checkin.venue || null,
+          venueLocation: checkin.venueLocation || null,
+          photoUrl: checkin.photoUrl || null,
+          checkinDate: checkin.checkinDate || null,
+          untappdUrl: buildUntappdCheckinUrl(checkin),
+          postedAt: lastTs,
+          firstPostedAt: firstTs,
+          platforms: archivePlatforms,
+          hasPhoto: Boolean(checkin.photoUrl),
+          platformDetails: archiveDetails
+        });
+        stateChanged = true;
+      }
+    } else if (existing) {
+      // Backfill metadata on legacy entries from archive even if archive didn't store the post object
+      if (!existing.brewery && checkin.brewery) {
+        historyMap.set(id, {
+          ...existing,
+          brewery: checkin.brewery || null,
+          style: checkin.style || null,
+          abv: checkin.abv || null,
+          rating: typeof checkin.rating === 'number' ? checkin.rating : null,
+          venue: checkin.venue || null,
+          venueLocation: checkin.venueLocation || null,
+          photoUrl: checkin.photoUrl || null,
+          checkinDate: checkin.checkinDate || null,
+          untappdUrl: existing.untappdUrl || buildUntappdCheckinUrl(checkin),
+          hasPhoto: Boolean(existing.hasPhoto || checkin.photoUrl)
+        });
+        stateChanged = true;
+      }
+    }
+
+    // Keep archive flags aligned with authoritative posted registry
+    const record = historyMap.get(id);
+    const shouldBePosted = Boolean(record || state.postedIds.includes(id));
+    const expectedPlatforms = record ? record.platforms : [];
+    const currentPlatforms = normalizeSocialPlatformList(checkin.postedPlatforms);
+    const platformsDiffer =
+      expectedPlatforms.length !== currentPlatforms.length ||
+      expectedPlatforms.some((p) => !currentPlatforms.includes(p));
+
+    if (Boolean(checkin.alreadyPosted) !== shouldBePosted || platformsDiffer) {
+      checkin.alreadyPosted = shouldBePosted;
+      checkin.postedPlatforms = expectedPlatforms;
+      archiveChanged = true;
+    }
+  }
+
+  state.history = Array.from(historyMap.values())
+    .sort((a, b) => new Date(b.postedAt || 0).getTime() - new Date(a.postedAt || 0).getTime())
+    .slice(0, 500);
+  state.postedIds = Array.from(new Set([...state.postedIds, ...state.history.map((h) => h.id)]));
+
+  if (stateChanged) {
+    savePostedCheckins(state);
+  }
+  if (archiveChanged) {
+    saveCheckins(archive);
+  }
+  return state;
+}
+
+function getPostedCheckins(): PostedCheckinsFileState {
+  return syncPostedCheckinsWithArchive();
+}
+
+function getPostedRecord(checkinId?: string | null): PostedCheckinRecord | null {
+  if (!checkinId) return null;
+  const id = String(checkinId);
+  const state = getPostedCheckins();
+  return state.history.find((h) => String(h.id) === id) || null;
+}
+
+function getPostedPlatformsForCheckin(checkinId?: string | null): SocialPlatformKey[] {
+  if (!checkinId) return [];
+  const record = getPostedRecord(checkinId);
+  return record ? normalizeSocialPlatformList(record.platforms) : [];
+}
+
+function isCheckinAlreadyPosted(checkinId?: string | null): boolean {
+  if (!checkinId) return false;
+  const id = String(checkinId);
+  const state = getPostedCheckins();
+  return state.postedIds.includes(id) || state.history.some((h) => String(h.id) === id);
+}
+
+function isPlatformAlreadyPosted(checkinId: string | null | undefined, platform: SocialPlatformKey): {
+  posted: boolean;
+  existingPost: PostedPlatformDetail | null;
+  record: PostedCheckinRecord | null;
+} {
+  if (!checkinId) return { posted: false, existingPost: null, record: null };
+  const id = String(checkinId);
+  const state = getPostedCheckins();
+  const record = state.history.find((h) => String(h.id) === id) || null;
+  if (record && (record.platforms.includes(platform) || record.platformDetails?.[platform]?.status === 'published')) {
+    return {
+      posted: true,
+      existingPost: record.platformDetails?.[platform] || {
+        status: 'published',
+        postedAt: record.postedAt
+      },
+      record
+    };
+  }
+  return { posted: false, existingPost: null, record };
+}
+
+function enrichCheckinWithPostedStatus(checkin: any, state?: PostedCheckinsFileState) {
+  if (!checkin) return checkin;
+  const activeState = state || getPostedCheckins();
+  const id = String(checkin.id || '');
+  const record = activeState.history.find((h) => String(h.id) === id) || null;
+  const postedPlatforms = record ? normalizeSocialPlatformList(record.platforms) : [];
+  const archivePlatforms = Object.keys(extractArchivePublishedDetails(checkin)) as SocialPlatformKey[];
+  const mergedPlatforms = normalizeSocialPlatformList([...postedPlatforms, ...archivePlatforms]);
+  const alreadyPosted = mergedPlatforms.length > 0 || activeState.postedIds.includes(id);
+
+  return {
+    ...checkin,
+    alreadyPosted,
+    postedPlatforms: mergedPlatforms
+  };
+}
+
+function recordDuplicateBlocked(checkinId: string, beerName: string, platform: string, reason: string) {
+  const state = readRawPostedCheckins();
+  state.duplicatesBlocked = (state.duplicatesBlocked || 0) + 1;
+  state.lastBlocked = {
+    checkinId: String(checkinId),
+    beerName: beerName || 'Untappd Check-in',
+    platform,
+    blockedAt: new Date().toISOString(),
+    reason
+  };
+  savePostedCheckins(state);
+  addLog(
+    'warn',
+    'Duplicate Guard',
+    `Blocked duplicate ${platform} post for '${beerName || checkinId}' (ID: ${checkinId}). ${reason}`,
+    { checkinId, platform, duplicatesBlocked: state.duplicatesBlocked }
+  );
+}
+
+function recordPostedCheckin(
+  checkinOrId: any,
+  beerNameOrPlatform: string,
+  platformsOrResult?: string[] | any,
+  hasPhotoArg?: boolean
+) {
+  const state = readRawPostedCheckins();
+  const nowIso = new Date().toISOString();
+
+  let checkinId = '';
+  let beerName = 'Untappd Check-in';
+  let checkinMeta: any = null;
+  let platforms: SocialPlatformKey[] = [];
+  let hasPhoto = false;
+  const detailsToMerge: Partial<Record<SocialPlatformKey, PostedPlatformDetail>> = {};
+
+  if (typeof checkinOrId === 'string') {
+    checkinId = checkinOrId;
+    beerName = beerNameOrPlatform || 'Untappd Check-in';
+    platforms = normalizeSocialPlatformList(platformsOrResult);
+    hasPhoto = Boolean(hasPhotoArg);
+  } else if (checkinOrId && typeof checkinOrId === 'object') {
+    checkinMeta = checkinOrId;
+    checkinId = String(checkinOrId.id || '');
+    beerName = checkinOrId.beerName || 'Untappd Check-in';
+    const platform = String(beerNameOrPlatform || '').toLowerCase() as SocialPlatformKey;
+    if (['bluesky', 'instagram', 'facebook'].includes(platform)) {
+      platforms = [platform];
+      const postResult = platformsOrResult || {};
+      const postedAt = postResult.postedAt || nowIso;
+      detailsToMerge[platform] = {
+        status: 'published',
+        postedAt,
+        url: postResult.postUrl || postResult.permalink || null,
+        postId: postResult.uri || postResult.mediaId || postResult.postId || null,
+        hasImage: Boolean(postResult.hasImage || postResult.mediaUrl || checkinOrId.photoUrl),
+        verified: Boolean(postResult.verified)
+      };
+      hasPhoto = Boolean(postResult.hasImage || postResult.mediaUrl || checkinOrId.photoUrl);
+    }
+  }
+
+  if (!checkinId || platforms.length === 0) return;
+
+  if (!state.postedIds.includes(checkinId)) {
+    state.postedIds.push(checkinId);
+  }
+
+  const existingIdx = state.history.findIndex((h) => String(h.id) === checkinId);
   if (existingIdx !== -1) {
-    const existingPlatforms = Array.isArray(data.history[existingIdx].platforms)
-      ? data.history[existingIdx].platforms
-      : [];
-    const merged = Array.from(new Set([...existingPlatforms, ...platforms]));
-    data.history[existingIdx] = {
-      ...data.history[existingIdx],
-      beerName,
-      postedAt: new Date().toISOString(),
-      platforms: merged,
-      hasPhoto
+    const existing = state.history[existingIdx];
+    const mergedPlatforms = normalizeSocialPlatformList([...existing.platforms, ...platforms]);
+    const mergedDetails: Partial<Record<SocialPlatformKey, PostedPlatformDetail>> = {
+      ...(existing.platformDetails || {}),
+      ...detailsToMerge
+    };
+    state.history[existingIdx] = {
+      ...existing,
+      beerName: checkinMeta?.beerName || beerName || existing.beerName,
+      brewery: checkinMeta?.brewery ?? existing.brewery ?? null,
+      style: checkinMeta?.style ?? existing.style ?? null,
+      abv: checkinMeta?.abv ?? existing.abv ?? null,
+      rating: typeof checkinMeta?.rating === 'number' ? checkinMeta.rating : (existing.rating ?? null),
+      venue: checkinMeta?.venue ?? existing.venue ?? null,
+      venueLocation: checkinMeta?.venueLocation ?? existing.venueLocation ?? null,
+      photoUrl: checkinMeta?.photoUrl ?? existing.photoUrl ?? null,
+      checkinDate: checkinMeta?.checkinDate ?? existing.checkinDate ?? null,
+      untappdUrl: checkinMeta ? (buildUntappdCheckinUrl(checkinMeta) || existing.untappdUrl || null) : (existing.untappdUrl || null),
+      firstPostedAt: existing.firstPostedAt || existing.postedAt || nowIso,
+      postedAt: nowIso,
+      platforms: mergedPlatforms,
+      hasPhoto: Boolean(existing.hasPhoto || hasPhoto || checkinMeta?.photoUrl),
+      platformDetails: mergedDetails
     };
   } else {
-    data.history.unshift({
+    state.history.unshift({
       id: checkinId,
-      beerName,
-      postedAt: new Date().toISOString(),
+      beerName: checkinMeta?.beerName || beerName,
+      brewery: checkinMeta?.brewery || null,
+      style: checkinMeta?.style || null,
+      abv: checkinMeta?.abv || null,
+      rating: typeof checkinMeta?.rating === 'number' ? checkinMeta.rating : null,
+      venue: checkinMeta?.venue || null,
+      venueLocation: checkinMeta?.venueLocation || null,
+      photoUrl: checkinMeta?.photoUrl || null,
+      checkinDate: checkinMeta?.checkinDate || null,
+      untappdUrl: checkinMeta ? buildUntappdCheckinUrl(checkinMeta) : null,
+      firstPostedAt: nowIso,
+      postedAt: nowIso,
       platforms,
-      hasPhoto
+      hasPhoto: Boolean(hasPhoto || checkinMeta?.photoUrl),
+      platformDetails: detailsToMerge
     });
   }
-  if (data.history.length > 200) {
-    data.history.splice(200);
+
+  state.history.sort((a, b) => new Date(b.postedAt || 0).getTime() - new Date(a.postedAt || 0).getTime());
+  if (state.history.length > 500) {
+    state.history.splice(500);
   }
-  fs.writeFileSync(POSTED_CHECKINS_FILE, JSON.stringify(data, null, 2), 'utf-8');
+  savePostedCheckins(state);
+}
+
+function buildPostedTrackerResponse() {
+  const state = getPostedCheckins();
+  const blueskyCount = state.history.filter((h) => h.platforms.includes('bluesky')).length;
+  const instagramCount = state.history.filter((h) => h.platforms.includes('instagram')).length;
+  const facebookCount = state.history.filter((h) => h.platforms.includes('facebook')).length;
+
+  return {
+    postedIds: state.postedIds,
+    history: state.history,
+    duplicatesBlocked: state.duplicatesBlocked || 0,
+    lastBlocked: state.lastBlocked || null,
+    summary: {
+      totalPosted: state.history.length,
+      blueskyCount,
+      instagramCount,
+      facebookCount,
+      duplicatesBlocked: state.duplicatesBlocked || 0
+    }
+  };
 }
 
 function getLogs(): any[] {
@@ -3039,155 +3485,228 @@ async function executeAgentLoop(
   checkFromDateOverride?: string | null,
   personalityOverride?: string
 ) {
-  const creds = getCredentials();
-  const untappdUser = creds.untappd?.username || 'Albiwan';
-  const resolvedTone = resolvePostTone(toneOverride || creds.content?.defaultTone);
-  const resolvedPersona = resolvePersonality(personalityOverride !== undefined ? personalityOverride : creds.content?.defaultPersonality);
-  const scheduleRunDate = scheduleDateOverride && !isNaN(scheduleDateOverride.getTime()) ? scheduleDateOverride : new Date();
-  const runDay = formatCalendarDate(scheduleRunDate);
-  const rawCheckFrom = checkFromDateOverride !== undefined ? checkFromDateOverride : creds.polling?.checkFromDate;
-  const activeCheckFrom = normalizeCalendarDateString(rawCheckFrom);
-
-  addLog(
-    'info',
-    'Agent Loop',
-    `--- Checking latest Untappd check-in for @${untappdUser} on ${runDay} (${activeCheckFrom ? `from ${activeCheckFrom}` : 'same day or 1 day before'}, tone: ${resolvedTone.label}${resolvedPersona ? `, personality: ${resolvedPersona.name}` : ''}) ---`
-  );
-
-  // Step 1: Search ONLY for the latest check-in within [checkFromDate (or yesterday) .. scheduleRunDate]
-  const scrapeResult = await scrapeUntappdUser(untappdUser, scheduleRunDate, activeCheckFrom);
-
-  if (!scrapeResult.checkin) {
-    const latestNote = scrapeResult.latestFoundDate ? ` Most recent check-in was on ${scrapeResult.latestFoundDate}.` : '';
-    const windowDesc = scrapeResult.isCustomRange
-      ? `between ${scrapeResult.windowStart} and ${scrapeResult.windowEnd}`
-      : `on ${scrapeResult.windowEnd} or ${scrapeResult.windowStart} (same day or 1 day before schedule)`;
-    const skipMessage = `No Untappd check-ins found ${windowDesc}.${latestNote} Skipping run.`;
-    addLog('warn', 'Agent Loop', skipMessage, {
-      reason: 'outside_date_window',
-      windowStart: scrapeResult.windowStart,
-      windowEnd: scrapeResult.windowEnd,
-      isCustomRange: scrapeResult.isCustomRange,
-      latestFoundDate: scrapeResult.latestFoundDate
-    });
-
-    creds.polling.lastPolledAt = new Date().toISOString();
-    saveCredentials(creds);
-
+  if (isAgentLoopRunning) {
+    addLog('warn', 'Agent Loop', 'Agent loop is already running. Ignoring overlapping trigger to prevent duplicate posts.');
     return {
       success: true,
       skipped: true,
-      reason: 'outside_date_window',
-      message: skipMessage,
-      checkin: null,
-      window: { start: scrapeResult.windowStart, end: scrapeResult.windowEnd, isCustomRange: scrapeResult.isCustomRange },
-      latestFoundDate: scrapeResult.latestFoundDate,
-      earliestFoundDate: scrapeResult.earliestFoundDate,
-      publicFeedCapped: scrapeResult.publicFeedCapped
+      reason: 'already_running',
+      message: 'Agent loop is already in progress. Skipping overlapping run to prevent duplicate posts.',
+      checkin: null
     };
   }
 
-  const checkin = scrapeResult.checkin;
-
-  // Step 2: Check if this check-in has already been posted to social media - DO NOT REPEAT
-  if (isCheckinAlreadyPosted(checkin.id)) {
-    addLog('warn', 'Agent Loop', `Latest check-in '${checkin.beerName}' (ID: ${checkin.id}) was ALREADY posted to social media. Skipping to avoid duplicate post.`, {
-      checkinId: checkin.id,
-      beerName: checkin.beerName
-    });
-
-    // Update last polled timestamp
-    creds.polling.lastPolledAt = new Date().toISOString();
-    saveCredentials(creds);
-
-    return {
-      success: true,
-      skipped: true,
-      reason: 'already_posted',
-      message: `Latest check-in '${checkin.beerName}' (ID: ${checkin.id}) was already posted to social media. No repeat post made.`,
-      checkin
-    };
-  }
-
-  // Step 3: Convert to social media posts via Gemini AI using selected tone & personality
-  const aiResult = await generateSocialPosts(checkin, resolvedTone.id, customToneNotesOverride, resolvedPersona ? resolvedPersona.id : 'none');
-
-  // Step 4: Publish to Bluesky (with check-in photo when present)
-  const altText = `${checkin.beerName} by ${checkin.brewery} at ${checkin.venue}`;
-  const blueskyPost = await publishToBluesky(aiResult.blueskyText, checkin.id, checkin.photoUrl, altText);
-
-  // Step 5: Publish to Instagram (will be skipped if no photo exists, without creating any artificial picture)
-  const instagramPost = await publishToInstagram(aiResult.instagramCaption, checkin.photoUrl, checkin.id);
-
-  // Step 6: Publish to Facebook (with check-in photo when present, or text-only when absent)
-  const facebookPost = await publishToFacebook(aiResult.facebookText, checkin.photoUrl, checkin.id);
-
-  // Step 7: Log checkin as posted ONLY for platforms that genuinely published
-  const platformsPosted: string[] = [];
-  if (blueskyPost.status === 'published') platformsPosted.push('bluesky');
-  if (instagramPost.status === 'published') platformsPosted.push('instagram');
-  if (facebookPost.status === 'published') platformsPosted.push('facebook');
-  if (platformsPosted.length > 0) {
-    recordPostedCheckin(checkin.id, checkin.beerName, platformsPosted, !!checkin.photoUrl);
-  }
-
-  // Step 8: Save check-in with posts into history
-  const checkins = getCheckins();
-  const enrichedCheckin = {
-    ...checkin,
-    tone: aiResult.tone,
-    personality: aiResult.personality,
-    personalityLabel: aiResult.personalityLabel,
-    customToneNotes: aiResult.customToneNotes,
-    hookTitle: aiResult.hookTitle,
-    tastingSummary: aiResult.tastingSummary,
-    blueskyPost: {
-      ...blueskyPost,
-      text: aiResult.blueskyText
-    },
-    instagramPost: {
-      ...instagramPost,
-      caption: aiResult.instagramCaption
-    },
-    facebookPost: {
-      ...facebookPost,
-      text: aiResult.facebookText
-    },
-    status: 'processed'
-  };
-
-  // Prepend to checkins list, avoiding exact ID duplicate
-  const filtered = checkins.filter((c: any) => c.id !== enrichedCheckin.id);
-  filtered.unshift(enrichedCheckin);
-  saveCheckins(filtered);
-
-  // Update last polled timestamp in credentials
-  creds.polling.lastPolledAt = new Date().toISOString();
-  saveCredentials(creds);
-
-  // Also check Bluesky posts for any new comments during the agent loop
-  let blueskyCommentSummary: any = null;
+  isAgentLoopRunning = true;
   try {
-    blueskyCommentSummary = await monitorBlueskyComments({
-      autoReply: creds.bluesky?.autoReplyComments ?? true,
-      source: 'agent_loop'
+    const creds = getCredentials();
+    const untappdUser = creds.untappd?.username || 'Albiwan';
+    const resolvedTone = resolvePostTone(toneOverride || creds.content?.defaultTone);
+    const resolvedPersona = resolvePersonality(personalityOverride !== undefined ? personalityOverride : creds.content?.defaultPersonality);
+    const scheduleRunDate = scheduleDateOverride && !isNaN(scheduleDateOverride.getTime()) ? scheduleDateOverride : new Date();
+    const runDay = formatCalendarDate(scheduleRunDate);
+    const rawCheckFrom = checkFromDateOverride !== undefined ? checkFromDateOverride : creds.polling?.checkFromDate;
+    const activeCheckFrom = normalizeCalendarDateString(rawCheckFrom);
+
+    // Sync registry before checking for duplicates
+    syncPostedCheckinsWithArchive();
+
+    addLog(
+      'info',
+      'Agent Loop',
+      `--- Checking latest Untappd check-in for @${untappdUser} on ${runDay} (${activeCheckFrom ? `from ${activeCheckFrom}` : 'same day or 1 day before'}, tone: ${resolvedTone.label}${resolvedPersona ? `, personality: ${resolvedPersona.name}` : ''}) ---`
+    );
+
+    // Step 1: Search ONLY for the latest check-in within [checkFromDate (or yesterday) .. scheduleRunDate]
+    const scrapeResult = await scrapeUntappdUser(untappdUser, scheduleRunDate, activeCheckFrom);
+
+    if (!scrapeResult.checkin) {
+      const latestNote = scrapeResult.latestFoundDate ? ` Most recent check-in was on ${scrapeResult.latestFoundDate}.` : '';
+      const windowDesc = scrapeResult.isCustomRange
+        ? `between ${scrapeResult.windowStart} and ${scrapeResult.windowEnd}`
+        : `on ${scrapeResult.windowEnd} or ${scrapeResult.windowStart} (same day or 1 day before schedule)`;
+      const skipMessage = `No Untappd check-ins found ${windowDesc}.${latestNote} Skipping run.`;
+      addLog('warn', 'Agent Loop', skipMessage, {
+        reason: 'outside_date_window',
+        windowStart: scrapeResult.windowStart,
+        windowEnd: scrapeResult.windowEnd,
+        isCustomRange: scrapeResult.isCustomRange,
+        latestFoundDate: scrapeResult.latestFoundDate
+      });
+
+      creds.polling.lastPolledAt = new Date().toISOString();
+      saveCredentials(creds);
+
+      return {
+        success: true,
+        skipped: true,
+        reason: 'outside_date_window',
+        message: skipMessage,
+        checkin: null,
+        window: { start: scrapeResult.windowStart, end: scrapeResult.windowEnd, isCustomRange: scrapeResult.isCustomRange },
+        latestFoundDate: scrapeResult.latestFoundDate,
+        earliestFoundDate: scrapeResult.earliestFoundDate,
+        publicFeedCapped: scrapeResult.publicFeedCapped
+      };
+    }
+
+    const checkin = scrapeResult.checkin;
+
+    // Step 2: Check if this check-in has already been posted to ANY social media platform - DO NOT REPEAT
+    if (isCheckinAlreadyPosted(checkin.id)) {
+      const existingPlatforms = getPostedPlatformsForCheckin(checkin.id);
+      recordDuplicateBlocked(
+        checkin.id,
+        checkin.beerName,
+        existingPlatforms.join(', ') || 'social media',
+        'Agent loop skipped check-in because it has already been posted.'
+      );
+
+      creds.polling.lastPolledAt = new Date().toISOString();
+      saveCredentials(creds);
+
+      return {
+        success: true,
+        skipped: true,
+        reason: 'already_posted',
+        message: `Latest check-in '${checkin.beerName}' (ID: ${checkin.id}) was already posted to social media${existingPlatforms.length ? ` (${existingPlatforms.join(', ')})` : ''}. No duplicate post made.`,
+        checkin: enrichCheckinWithPostedStatus(checkin)
+      };
+    }
+
+    // Step 3: Convert to social media posts via Gemini AI using selected tone & personality
+    const aiResult = await generateSocialPosts(checkin, resolvedTone.id, customToneNotesOverride, resolvedPersona ? resolvedPersona.id : 'none');
+
+    const altText = `${checkin.beerName} by ${checkin.brewery} at ${checkin.venue}`;
+
+    // Step 4: Publish to Bluesky (strict per-platform guard + immediate record)
+    let blueskyPost: any;
+    const bskyKey = `${checkin.id}:bluesky`;
+    const bskyCheck = isPlatformAlreadyPosted(checkin.id, 'bluesky');
+    if (bskyCheck.posted || inFlightPublishes.has(bskyKey)) {
+      blueskyPost = {
+        status: 'skipped',
+        reason: 'already_posted',
+        message: 'Already posted to Bluesky. Duplicate blocked.'
+      };
+    } else {
+      inFlightPublishes.add(bskyKey);
+      try {
+        blueskyPost = await publishToBluesky(aiResult.blueskyText, checkin.id, checkin.photoUrl, altText);
+        if (blueskyPost.status === 'published') {
+          recordPostedCheckin(checkin, 'bluesky', blueskyPost);
+        }
+      } finally {
+        inFlightPublishes.delete(bskyKey);
+      }
+    }
+
+    // Step 5: Publish to Instagram (skipped if no photo or already posted + immediate record)
+    let instagramPost: any;
+    const igKey = `${checkin.id}:instagram`;
+    const igCheck = isPlatformAlreadyPosted(checkin.id, 'instagram');
+    if (igCheck.posted || inFlightPublishes.has(igKey)) {
+      instagramPost = {
+        status: 'skipped',
+        reason: 'already_posted',
+        message: 'Already posted to Instagram. Duplicate blocked.'
+      };
+    } else {
+      inFlightPublishes.add(igKey);
+      try {
+        instagramPost = await publishToInstagram(aiResult.instagramCaption, checkin.photoUrl, checkin.id);
+        if (instagramPost.status === 'published') {
+          recordPostedCheckin(checkin, 'instagram', instagramPost);
+        }
+      } finally {
+        inFlightPublishes.delete(igKey);
+      }
+    }
+
+    // Step 6: Publish to Facebook (strict per-platform guard + immediate record)
+    let facebookPost: any;
+    const fbKey = `${checkin.id}:facebook`;
+    const fbCheck = isPlatformAlreadyPosted(checkin.id, 'facebook');
+    if (fbCheck.posted || inFlightPublishes.has(fbKey)) {
+      facebookPost = {
+        status: 'skipped',
+        reason: 'already_posted',
+        message: 'Already posted to Facebook. Duplicate blocked.'
+      };
+    } else {
+      inFlightPublishes.add(fbKey);
+      try {
+        facebookPost = await publishToFacebook(aiResult.facebookText, checkin.photoUrl, checkin.id);
+        if (facebookPost.status === 'published') {
+          recordPostedCheckin(checkin, 'facebook', facebookPost);
+        }
+      } finally {
+        inFlightPublishes.delete(fbKey);
+      }
+    }
+
+    // Step 7: Save check-in with posts into history and mark posted flags accurately
+    const checkins = getCheckins();
+    const enrichedCheckin = enrichCheckinWithPostedStatus({
+      ...checkin,
+      tone: aiResult.tone,
+      personality: aiResult.personality,
+      personalityLabel: aiResult.personalityLabel,
+      customToneNotes: aiResult.customToneNotes,
+      hookTitle: aiResult.hookTitle,
+      tastingSummary: aiResult.tastingSummary,
+      blueskyPost: {
+        ...blueskyPost,
+        text: aiResult.blueskyText
+      },
+      instagramPost: {
+        ...instagramPost,
+        caption: aiResult.instagramCaption
+      },
+      facebookPost: {
+        ...facebookPost,
+        text: aiResult.facebookText
+      },
+      status: 'processed'
     });
-  } catch (err: any) {
-    addLog('warn', 'Bluesky Monitor', `Comment check during agent loop encountered an issue: ${err.message}`);
+
+    const filtered = checkins.filter((c: any) => c.id !== enrichedCheckin.id);
+    filtered.unshift(enrichedCheckin);
+    saveCheckins(filtered);
+
+    // Update last polled timestamp in credentials
+    creds.polling.lastPolledAt = new Date().toISOString();
+    saveCredentials(creds);
+
+    // Also check Bluesky posts for any new comments during the agent loop
+    let blueskyCommentSummary: any = null;
+    try {
+      blueskyCommentSummary = await monitorBlueskyComments({
+        autoReply: creds.bluesky?.autoReplyComments ?? true,
+        source: 'agent_loop'
+      });
+    } catch (err: any) {
+      addLog('warn', 'Bluesky Monitor', `Comment check during agent loop encountered an issue: ${err.message}`);
+    }
+
+    addLog(
+      'success',
+      'Agent Loop',
+      `Completed loop! Check-in '${checkin.beerName}' from @${untappdUser} processed (${aiResult.toneLabel} tone) and logged in the posted tracker.`
+    );
+
+    return {
+      success: true,
+      skipped: false,
+      checkin: enrichedCheckin,
+      aiResult,
+      blueskyPost,
+      instagramPost,
+      facebookPost,
+      blueskyCommentSummary
+    };
+  } finally {
+    isAgentLoopRunning = false;
   }
-
-  addLog('success', 'Agent Loop', `Completed loop! New check-in '${checkin.beerName}' from @${untappdUser} processed (${aiResult.toneLabel} tone) and recorded in deduplication registry.`);
-
-  return {
-    success: true,
-    skipped: false,
-    checkin: enrichedCheckin,
-    aiResult,
-    blueskyPost,
-    instagramPost,
-    facebookPost,
-    blueskyCommentSummary
-  };
 }
 
 // Background Polling Engine
@@ -3247,7 +3766,8 @@ function setupBlueskyCommentMonitor() {
   }
 }
 
-// Initialize background polling, Bluesky comment monitoring & personalities registry on boot
+// Initialize background polling, Bluesky comment monitoring, personalities & posted tracker sync on boot
+syncPostedCheckinsWithArchive();
 setupPolling();
 setupBlueskyCommentMonitor();
 getPersonalities();
@@ -3298,53 +3818,106 @@ app.put('/api/credentials', (req: Request, res: Response) => {
 
 // GET /api/checkins
 app.get('/api/checkins', (_req: Request, res: Response) => {
-  const checkins = getCheckins();
+  const postedState = syncPostedCheckinsWithArchive();
+  const checkins = getCheckins().map((c: any) => enrichCheckinWithPostedStatus(c, postedState));
   res.json({ success: true, checkins });
 });
 
-// POST /api/checkins/add (Manual / Quick Test Check-in)
+// POST /api/checkins/add (Manual / Quick Test Check-in with duplicate protection)
 app.post('/api/checkins/add', async (req: Request, res: Response) => {
   try {
-    const body = req.body;
+    const body = req.body || {};
     const creds = getCredentials();
+    const postedState = syncPostedCheckinsWithArchive();
+    const requestedId = body.id ? String(body.id).trim() : '';
+    const candidateBeer = String(body.beerName || 'Hop Butcher Dun Dun Dun DIPA').trim();
+    const candidateBrewery = String(body.brewery || 'Hop Butcher For The World').trim();
+    const candidateDateIso = body.checkinDate ? String(body.checkinDate) : new Date().toISOString();
+    const candidateDay = candidateDateIso.slice(0, 10);
+
+    // Block if explicit Untappd check-in ID is already posted
+    if (requestedId && isCheckinAlreadyPosted(requestedId)) {
+      recordDuplicateBlocked(
+        requestedId,
+        candidateBeer,
+        'all',
+        'Manual add rejected because this check-in ID has already been posted.'
+      );
+      return res.status(409).json({
+        success: false,
+        alreadyPosted: true,
+        duplicateBlocked: true,
+        error: `Check-in '${candidateBeer}' (ID: ${requestedId}) has already been posted to social media. Duplicate blocked.`
+      });
+    }
+
+    // Block if an identical beer + brewery + day check-in has already been posted
+    const norm = (s: any) => String(s || '').trim().toLowerCase();
+    const matchingPosted = postedState.history.find((h) => {
+      const hDay = h.checkinDate ? String(h.checkinDate).slice(0, 10) : '';
+      return (
+        norm(h.beerName) === norm(candidateBeer) &&
+        norm(h.brewery) === norm(candidateBrewery) &&
+        hDay &&
+        hDay === candidateDay
+      );
+    });
+    if (matchingPosted) {
+      recordDuplicateBlocked(
+        matchingPosted.id,
+        candidateBeer,
+        matchingPosted.platforms.join(', ') || 'social media',
+        'Manual add rejected because an identical beer check-in on the same day is already posted.'
+      );
+      return res.status(409).json({
+        success: false,
+        alreadyPosted: true,
+        duplicateBlocked: true,
+        error: `'${candidateBeer}' by ${candidateBrewery} on ${candidateDay} has already been posted (${matchingPosted.platforms.join(', ')}). Duplicate blocked.`
+      });
+    }
+
     const newCheckin = {
-      id: `ci-${Date.now()}`,
-      beerName: body.beerName || "Hop Butcher Dun Dun Dun DIPA",
-      brewery: body.brewery || "Hop Butcher For The World",
-      style: body.style || "IPA - Imperial / Double New England",
-      abv: body.abv || "7.75%",
+      id: requestedId || `ci-${Date.now()}`,
+      beerName: candidateBeer,
+      brewery: candidateBrewery,
+      style: body.style || 'IPA - Imperial / Double New England',
+      abv: body.abv || '7.75%',
       rating: body.rating ? parseFloat(body.rating) : 4.5,
-      venue: body.venue || "The Craft Beer Co. Clerkenwell, London",
+      venue: body.venue || 'The Craft Beer Co. Clerkenwell, London',
       venueLocation: (body.venueLocation && String(body.venueLocation).trim()) || null,
-      comment: body.comment || "Ripe peach, pineapple gummies, and thick pillowy hop saturation. Stellar!",
-      photoUrl: (body.photoUrl && body.photoUrl.trim().length > 0) ? body.photoUrl.trim() : null,
-      checkinDate: new Date().toISOString(),
-      userHandle: creds.untappd?.username || "Albiwan",
-      userDisplayName: creds.untappd?.displayName || "Albiwan",
-      badges: ["Hop Master", "Juice Seeker"],
+      comment: body.comment || 'Ripe peach, pineapple gummies, and thick pillowy hop saturation. Stellar!',
+      photoUrl: body.photoUrl && body.photoUrl.trim().length > 0 ? body.photoUrl.trim() : null,
+      checkinDate: candidateDateIso,
+      userHandle: creds.untappd?.username || 'Albiwan',
+      userDisplayName: creds.untappd?.displayName || 'Albiwan',
+      badges: ['Hop Master', 'Juice Seeker'],
       tone: resolvePostTone(body.tone || creds.content?.defaultTone).id,
       personality: resolvePersonality(body.personality !== undefined ? body.personality : creds.content?.defaultPersonality)?.id || 'none',
       customToneNotes: (body.customToneNotes || creds.content?.customToneNotes || '').trim(),
-      status: "pending"
+      status: 'pending'
     };
 
     // Auto-generate post with AI
     const aiResult = await generateSocialPosts(newCheckin, newCheckin.tone, newCheckin.customToneNotes, newCheckin.personality);
     const altText = `${newCheckin.beerName} by ${newCheckin.brewery} at ${newCheckin.venue}`;
-    const blueskyPost = await publishToBluesky(aiResult.blueskyText, newCheckin.id, newCheckin.photoUrl, altText);
-    const instagramPost = await publishToInstagram(aiResult.instagramCaption, newCheckin.photoUrl, newCheckin.id);
-    const facebookPost = await publishToFacebook(aiResult.facebookText, newCheckin.photoUrl, newCheckin.id);
 
-    // Record in posted log
-    const platforms: string[] = [];
-    if (blueskyPost.status === 'published') platforms.push('bluesky');
-    if (instagramPost.status === 'published') platforms.push('instagram');
-    if (facebookPost.status === 'published') platforms.push('facebook');
-    if (platforms.length > 0) {
-      recordPostedCheckin(newCheckin.id, newCheckin.beerName, platforms, !!newCheckin.photoUrl);
+    const blueskyPost = await publishToBluesky(aiResult.blueskyText, newCheckin.id, newCheckin.photoUrl, altText);
+    if (blueskyPost.status === 'published') {
+      recordPostedCheckin(newCheckin, 'bluesky', blueskyPost);
     }
 
-    const enriched = {
+    const instagramPost = await publishToInstagram(aiResult.instagramCaption, newCheckin.photoUrl, newCheckin.id);
+    if (instagramPost.status === 'published') {
+      recordPostedCheckin(newCheckin, 'instagram', instagramPost);
+    }
+
+    const facebookPost = await publishToFacebook(aiResult.facebookText, newCheckin.photoUrl, newCheckin.id);
+    if (facebookPost.status === 'published') {
+      recordPostedCheckin(newCheckin, 'facebook', facebookPost);
+    }
+
+    const enriched = enrichCheckinWithPostedStatus({
       ...newCheckin,
       tone: aiResult.tone,
       personality: aiResult.personality,
@@ -3365,7 +3938,7 @@ app.post('/api/checkins/add', async (req: Request, res: Response) => {
         text: aiResult.facebookText
       },
       status: 'processed'
-    };
+    });
 
     const checkins = getCheckins();
     checkins.unshift(enriched);
@@ -3531,10 +4104,10 @@ app.patch('/api/preferences/schedule', (req: Request, res: Response) => {
   }
 });
 
-// GET /api/posted-checkins (Audit log of posted check-ins)
+// GET /api/posted-checkins (Authoritative Posted Beers Tracker & duplicate guard stats)
 app.get('/api/posted-checkins', (_req: Request, res: Response) => {
-  const data = getPostedCheckins();
-  res.json({ success: true, postedCheckins: data });
+  const tracker = buildPostedTrackerResponse();
+  res.json({ success: true, postedCheckins: tracker, ...tracker });
 });
 
 // POST /api/agent/stage/scrape (Stage 1 Standalone: Pull Untappd check-ins for selected period)
@@ -3562,32 +4135,36 @@ app.post('/api/agent/stage/scrape', async (req: Request, res: Response) => {
       checkFromDate !== undefined ? normalizeCalendarDateString(checkFromDate) : creds.polling?.checkFromDate;
 
     const scrapeResult = await scrapeUntappdUser(untappdUser, parsedScheduleDate, activeCheckFrom);
+    const postedState = syncPostedCheckinsWithArchive();
     const savedHistory = getCheckins();
 
     const enrichedList = scrapeResult.checkins.map((item: any) => {
       const existing = savedHistory.find((h: any) => h.id === item.id);
-      const alreadyPosted = isCheckinAlreadyPosted(item.id);
       if (existing) {
-        return {
-          ...item,
-          tone: existing.tone,
-          personality: existing.personality,
-          personalityLabel: existing.personalityLabel,
-          customToneNotes: existing.customToneNotes,
-          hookTitle: existing.hookTitle,
-          tastingSummary: existing.tastingSummary,
-          blueskyPost: existing.blueskyPost,
-          instagramPost: existing.instagramPost,
-          facebookPost: existing.facebookPost,
-          status: existing.status,
-          alreadyPosted
-        };
+        return enrichCheckinWithPostedStatus(
+          {
+            ...item,
+            tone: existing.tone,
+            personality: existing.personality,
+            personalityLabel: existing.personalityLabel,
+            customToneNotes: existing.customToneNotes,
+            hookTitle: existing.hookTitle,
+            tastingSummary: existing.tastingSummary,
+            blueskyPost: existing.blueskyPost,
+            instagramPost: existing.instagramPost,
+            facebookPost: existing.facebookPost,
+            status: existing.status
+          },
+          postedState
+        );
       }
-      return {
-        ...item,
-        status: 'pulled',
-        alreadyPosted
-      };
+      return enrichCheckinWithPostedStatus(
+        {
+          ...item,
+          status: 'pulled'
+        },
+        postedState
+      );
     });
 
     creds.polling.lastPolledAt = new Date().toISOString();
@@ -3728,17 +4305,50 @@ app.post('/api/generate-post', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/publish/bluesky (Stage 3 Standalone: Publish reviewed Bluesky draft + image)
+// POST /api/publish/bluesky (Stage 3 Standalone: Strict duplicate-guarded Bluesky publish)
 app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
+  const { text, checkinId, checkin, photoUrl, altText } = req.body || {};
+  const id = checkinId ? String(checkinId).trim() : '';
+  const lockKey = id ? `${id}:bluesky` : '';
+
   try {
-    const { text, checkinId, checkin, photoUrl, altText } = req.body || {};
     if (!text || !String(text).trim()) {
       return res.status(400).json({ success: false, error: 'Bluesky post text is required.' });
     }
+    if (!id) {
+      return res.status(400).json({ success: false, error: 'Untappd check-in ID is required to prevent duplicate posts.' });
+    }
 
     const checkins = getCheckins();
-    const idx = checkinId ? checkins.findIndex((c: any) => c.id === checkinId) : -1;
-    const baseRecord = idx !== -1 ? checkins[idx] : (checkin || (checkinId ? { id: checkinId, beerName: 'Untappd Check-in' } : null));
+    const idx = checkins.findIndex((c: any) => String(c.id) === id);
+    const baseRecord = idx !== -1 ? checkins[idx] : (checkin || { id, beerName: 'Untappd Check-in' });
+    const beerName = baseRecord?.beerName || 'Untappd Check-in';
+
+    const dupCheck = isPlatformAlreadyPosted(id, 'bluesky');
+    if (dupCheck.posted) {
+      recordDuplicateBlocked(id, beerName, 'bluesky', 'This check-in has already been published to Bluesky.');
+      return res.status(409).json({
+        success: false,
+        alreadyPosted: true,
+        duplicateBlocked: true,
+        platform: 'bluesky',
+        existingPost: dupCheck.existingPost,
+        error: `'${beerName}' (ID: ${id}) has already been posted to Bluesky. Duplicate post blocked.`
+      });
+    }
+
+    if (inFlightPublishes.has(lockKey)) {
+      recordDuplicateBlocked(id, beerName, 'bluesky', 'A Bluesky publish for this check-in is already in progress.');
+      return res.status(409).json({
+        success: false,
+        alreadyPosted: false,
+        duplicateBlocked: true,
+        platform: 'bluesky',
+        error: `A Bluesky post for '${beerName}' (ID: ${id}) is already in progress. Duplicate request blocked.`
+      });
+    }
+
+    inFlightPublishes.add(lockKey);
     const resolvedPhotoUrl = photoUrl !== undefined ? photoUrl : (baseRecord?.photoUrl ?? null);
     const resolvedAlt =
       altText ||
@@ -3746,117 +4356,201 @@ app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
         ? `${baseRecord.beerName}${baseRecord.brewery ? ` by ${baseRecord.brewery}` : ''}${baseRecord.venue ? ` at ${baseRecord.venue}` : ''}`
         : undefined);
 
-    const result = await publishToBluesky(String(text), checkinId, resolvedPhotoUrl, resolvedAlt);
+    const result = await publishToBluesky(String(text), id, resolvedPhotoUrl, resolvedAlt);
 
-    let updatedCheckin: any = null;
-    if (checkinId && baseRecord) {
-      updatedCheckin = {
-        ...baseRecord,
-        blueskyPost: {
-          ...result,
-          text: String(text)
-        },
-        status: 'processed'
-      };
-      if (idx !== -1) {
-        checkins[idx] = updatedCheckin;
-      } else {
-        checkins.unshift(updatedCheckin);
-      }
-      saveCheckins(checkins);
-      recordPostedCheckin(checkinId, updatedCheckin.beerName || 'Untappd Check-in', ['bluesky'], !!updatedCheckin.photoUrl);
+    const updatedCheckin = enrichCheckinWithPostedStatus({
+      ...baseRecord,
+      blueskyPost: {
+        ...result,
+        text: String(text)
+      },
+      status: result.status === 'published' ? 'processed' : (baseRecord.status || 'draft')
+    });
+
+    if (result.status === 'published') {
+      recordPostedCheckin(updatedCheckin, 'bluesky', result);
     }
 
-    res.json({ success: true, result, checkin: updatedCheckin });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// POST /api/publish/instagram (Stage 4 Standalone: Publish & verify Instagram photo + caption)
-app.post('/api/publish/instagram', async (req: Request, res: Response) => {
-  try {
-    const { caption, photoUrl, checkinId, checkin } = req.body || {};
-    const checkins = getCheckins();
-    const idx = checkinId ? checkins.findIndex((c: any) => c.id === checkinId) : -1;
-    const baseRecord = idx !== -1 ? checkins[idx] : (checkin || (checkinId ? { id: checkinId, beerName: 'Untappd Check-in', photoUrl: photoUrl ?? null } : null));
-    const resolvedPhotoUrl = photoUrl !== undefined ? photoUrl : (baseRecord?.photoUrl ?? null);
-
-    const result = await publishToInstagram(String(caption || ''), resolvedPhotoUrl, checkinId);
-
-    let updatedCheckin: any = null;
-    if (checkinId && baseRecord) {
-      updatedCheckin = {
-        ...baseRecord,
-        instagramPost: {
-          ...result,
-          caption: String(caption || baseRecord.instagramPost?.caption || '')
-        },
-        status: result.status === 'published' ? 'processed' : (baseRecord.status || 'draft')
-      };
-      if (idx !== -1) {
-        checkins[idx] = updatedCheckin;
-      } else {
-        checkins.unshift(updatedCheckin);
-      }
-      saveCheckins(checkins);
-      if (result.status === 'published') {
-        recordPostedCheckin(checkinId, updatedCheckin.beerName || 'Untappd Check-in', ['instagram'], !!updatedCheckin.photoUrl);
-      }
+    const finalRecord = enrichCheckinWithPostedStatus(updatedCheckin);
+    const latestCheckins = getCheckins();
+    const latestIdx = latestCheckins.findIndex((c: any) => String(c.id) === id);
+    if (latestIdx !== -1) {
+      latestCheckins[latestIdx] = finalRecord;
+    } else {
+      latestCheckins.unshift(finalRecord);
     }
+    saveCheckins(latestCheckins);
 
     if (result.status === 'failed') {
-      return res.status(400).json({ success: false, error: result.message, result, checkin: updatedCheckin });
+      return res.status(400).json({ success: false, error: (result as any).message || 'Bluesky publish failed.', result, checkin: finalRecord });
     }
 
-    res.json({ success: true, result, checkin: updatedCheckin });
+    res.json({ success: true, result, checkin: finalRecord });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
+  } finally {
+    if (lockKey) inFlightPublishes.delete(lockKey);
   }
 });
 
-// POST /api/publish/facebook (Stage 5 Standalone: Publish & verify Facebook post + photo)
-app.post('/api/publish/facebook', async (req: Request, res: Response) => {
+// POST /api/publish/instagram (Stage 4 Standalone: Strict duplicate-guarded Instagram publish)
+app.post('/api/publish/instagram', async (req: Request, res: Response) => {
+  const { caption, photoUrl, checkinId, checkin } = req.body || {};
+  const id = checkinId ? String(checkinId).trim() : '';
+  const lockKey = id ? `${id}:instagram` : '';
+
   try {
-    const { text, photoUrl, checkinId, checkin } = req.body || {};
+    if (!id) {
+      return res.status(400).json({ success: false, error: 'Untappd check-in ID is required to prevent duplicate posts.' });
+    }
+
+    const checkins = getCheckins();
+    const idx = checkins.findIndex((c: any) => String(c.id) === id);
+    const baseRecord = idx !== -1 ? checkins[idx] : (checkin || { id, beerName: 'Untappd Check-in', photoUrl: photoUrl ?? null });
+    const beerName = baseRecord?.beerName || 'Untappd Check-in';
+
+    const dupCheck = isPlatformAlreadyPosted(id, 'instagram');
+    if (dupCheck.posted) {
+      recordDuplicateBlocked(id, beerName, 'instagram', 'This check-in has already been published to Instagram.');
+      return res.status(409).json({
+        success: false,
+        alreadyPosted: true,
+        duplicateBlocked: true,
+        platform: 'instagram',
+        existingPost: dupCheck.existingPost,
+        error: `'${beerName}' (ID: ${id}) has already been posted to Instagram. Duplicate post blocked.`
+      });
+    }
+
+    if (inFlightPublishes.has(lockKey)) {
+      recordDuplicateBlocked(id, beerName, 'instagram', 'An Instagram publish for this check-in is already in progress.');
+      return res.status(409).json({
+        success: false,
+        alreadyPosted: false,
+        duplicateBlocked: true,
+        platform: 'instagram',
+        error: `An Instagram post for '${beerName}' (ID: ${id}) is already in progress. Duplicate request blocked.`
+      });
+    }
+
+    inFlightPublishes.add(lockKey);
+    const resolvedPhotoUrl = photoUrl !== undefined ? photoUrl : (baseRecord?.photoUrl ?? null);
+    const result = await publishToInstagram(String(caption || ''), resolvedPhotoUrl, id);
+
+    const updatedCheckin = {
+      ...baseRecord,
+      instagramPost: {
+        ...result,
+        caption: String(caption || baseRecord.instagramPost?.caption || '')
+      },
+      status: result.status === 'published' ? 'processed' : (baseRecord.status || 'draft')
+    };
+
+    if (result.status === 'published') {
+      recordPostedCheckin(updatedCheckin, 'instagram', result);
+    }
+
+    const finalRecord = enrichCheckinWithPostedStatus(updatedCheckin);
+    const latestCheckins = getCheckins();
+    const latestIdx = latestCheckins.findIndex((c: any) => String(c.id) === id);
+    if (latestIdx !== -1) {
+      latestCheckins[latestIdx] = finalRecord;
+    } else {
+      latestCheckins.unshift(finalRecord);
+    }
+    saveCheckins(latestCheckins);
+
+    if (result.status === 'failed') {
+      return res.status(400).json({ success: false, error: result.message, result, checkin: finalRecord });
+    }
+
+    res.json({ success: true, result, checkin: finalRecord });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  } finally {
+    if (lockKey) inFlightPublishes.delete(lockKey);
+  }
+});
+
+// POST /api/publish/facebook (Stage 5 Standalone: Strict duplicate-guarded Facebook publish)
+app.post('/api/publish/facebook', async (req: Request, res: Response) => {
+  const { text, photoUrl, checkinId, checkin } = req.body || {};
+  const id = checkinId ? String(checkinId).trim() : '';
+  const lockKey = id ? `${id}:facebook` : '';
+
+  try {
     if (!text || !String(text).trim()) {
       return res.status(400).json({ success: false, error: 'Facebook post text is required.' });
     }
-    const checkins = getCheckins();
-    const idx = checkinId ? checkins.findIndex((c: any) => c.id === checkinId) : -1;
-    const baseRecord = idx !== -1 ? checkins[idx] : (checkin || (checkinId ? { id: checkinId, beerName: 'Untappd Check-in', photoUrl: photoUrl ?? null } : null));
-    const resolvedPhotoUrl = photoUrl !== undefined ? photoUrl : (baseRecord?.photoUrl ?? null);
-
-    const result = await publishToFacebook(String(text), resolvedPhotoUrl, checkinId);
-
-    let updatedCheckin: any = null;
-    if (checkinId && baseRecord) {
-      updatedCheckin = {
-        ...baseRecord,
-        facebookPost: {
-          ...result,
-          text: String(text)
-        },
-        status: result.status === 'published' ? 'processed' : (baseRecord.status || 'draft')
-      };
-      if (idx !== -1) {
-        checkins[idx] = updatedCheckin;
-      } else {
-        checkins.unshift(updatedCheckin);
-      }
-      saveCheckins(checkins);
-      if (result.status === 'published') {
-        recordPostedCheckin(checkinId, updatedCheckin.beerName || 'Untappd Check-in', ['facebook'], !!updatedCheckin.photoUrl);
-      }
+    if (!id) {
+      return res.status(400).json({ success: false, error: 'Untappd check-in ID is required to prevent duplicate posts.' });
     }
+
+    const checkins = getCheckins();
+    const idx = checkins.findIndex((c: any) => String(c.id) === id);
+    const baseRecord = idx !== -1 ? checkins[idx] : (checkin || { id, beerName: 'Untappd Check-in', photoUrl: photoUrl ?? null });
+    const beerName = baseRecord?.beerName || 'Untappd Check-in';
+
+    const dupCheck = isPlatformAlreadyPosted(id, 'facebook');
+    if (dupCheck.posted) {
+      recordDuplicateBlocked(id, beerName, 'facebook', 'This check-in has already been published to Facebook.');
+      return res.status(409).json({
+        success: false,
+        alreadyPosted: true,
+        duplicateBlocked: true,
+        platform: 'facebook',
+        existingPost: dupCheck.existingPost,
+        error: `'${beerName}' (ID: ${id}) has already been posted to Facebook. Duplicate post blocked.`
+      });
+    }
+
+    if (inFlightPublishes.has(lockKey)) {
+      recordDuplicateBlocked(id, beerName, 'facebook', 'A Facebook publish for this check-in is already in progress.');
+      return res.status(409).json({
+        success: false,
+        alreadyPosted: false,
+        duplicateBlocked: true,
+        platform: 'facebook',
+        error: `A Facebook post for '${beerName}' (ID: ${id}) is already in progress. Duplicate request blocked.`
+      });
+    }
+
+    inFlightPublishes.add(lockKey);
+    const resolvedPhotoUrl = photoUrl !== undefined ? photoUrl : (baseRecord?.photoUrl ?? null);
+    const result = await publishToFacebook(String(text), resolvedPhotoUrl, id);
+
+    const updatedCheckin = {
+      ...baseRecord,
+      facebookPost: {
+        ...result,
+        text: String(text)
+      },
+      status: result.status === 'published' ? 'processed' : (baseRecord.status || 'draft')
+    };
+
+    if (result.status === 'published') {
+      recordPostedCheckin(updatedCheckin, 'facebook', result);
+    }
+
+    const finalRecord = enrichCheckinWithPostedStatus(updatedCheckin);
+    const latestCheckins = getCheckins();
+    const latestIdx = latestCheckins.findIndex((c: any) => String(c.id) === id);
+    if (latestIdx !== -1) {
+      latestCheckins[latestIdx] = finalRecord;
+    } else {
+      latestCheckins.unshift(finalRecord);
+    }
+    saveCheckins(latestCheckins);
 
     if (result.status === 'failed') {
-      return res.status(400).json({ success: false, error: result.message, result, checkin: updatedCheckin });
+      return res.status(400).json({ success: false, error: result.message, result, checkin: finalRecord });
     }
 
-    res.json({ success: true, result, checkin: updatedCheckin });
+    res.json({ success: true, result, checkin: finalRecord });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
+  } finally {
+    if (lockKey) inFlightPublishes.delete(lockKey);
   }
 });
 
