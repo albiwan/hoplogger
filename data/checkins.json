@@ -20,9 +20,22 @@
     "badges": [],
     "untappdUrl": "https://untappd.com/user/Albiwan/checkin/1622618149",
     "source": "live_web",
-    "status": "pulled",
-    "alreadyPosted": false,
-    "postedPlatforms": []
+    "status": "processed",
+    "alreadyPosted": true,
+    "postedPlatforms": [
+      "bluesky"
+    ],
+    "blueskyPost": {
+      "status": "published",
+      "uri": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n56jl5rske2a",
+      "cid": "bafyreig3z3svmlkml4zry3fb2k5wsv64pem2x2uw3s4dtr54kd4ggzq25y",
+      "postUrl": "https://bsky.app/profile/hoplogger.bsky.social/post/3n56jl5rske2a",
+      "postedAt": "2026-12-21T12:20:30.485Z",
+      "hasImage": true,
+      "verified": true,
+      "mode": "live_bluesky_sync",
+      "text": "I was served a pint of Tea Pot Disco (4.6% ABV American Pale Ale) by Three Blind Mice Brewery at The Cutter Inn in Ely, UK. A solid cask pint—tasty, floral, and easy to drink. Rated 3.5/5. #ThreeBlindMiceBrewery #TheCutterInn"
+    }
   },
   {
     "id": "1622429557",
@@ -45,9 +58,22 @@
     "badges": [],
     "untappdUrl": "https://untappd.com/user/Albiwan/checkin/1622429557",
     "source": "live_web",
-    "status": "pulled",
-    "alreadyPosted": false,
-    "postedPlatforms": []
+    "status": "processed",
+    "alreadyPosted": true,
+    "postedPlatforms": [
+      "bluesky"
+    ],
+    "blueskyPost": {
+      "status": "published",
+      "uri": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n56jmvhqhg2d",
+      "cid": "bafyreigbri7v6taielrry6mpnap6hn47eghmrc7a64u5ni5v74ul3trck4",
+      "postUrl": "https://bsky.app/profile/hoplogger.bsky.social/post/3n56jmvhqhg2d",
+      "postedAt": "2026-12-21T12:21:28.955Z",
+      "hasImage": true,
+      "verified": true,
+      "mode": "live_bluesky_sync",
+      "text": "I ordered a pint of Smiling Politely, a 5.4% New Zealand Pale Ale from Brighton's As Intended, at Caps and Taps in London, UK. Another banger from this fine brewery, earning a solid 4/5 from me. #AsIntended #CapsAndTaps"
+    }
   },
   {
     "id": "1622353299",
@@ -145,15 +171,22 @@
     ],
     "untappdUrl": "https://untappd.com/user/Albiwan/checkin/1620601602",
     "source": "live_web",
-    "status": "draft",
-    "alreadyPosted": false,
+    "status": "processed",
+    "alreadyPosted": true,
     "tone": "vibrant",
     "customToneNotes": "",
     "hookTitle": "Peachy Hazy Perfection in Bruges",
     "tastingSummary": "I'm really enjoying my first Bracket Brewing pint at Stacks in Bruges, where Fuzzy Logic delivers a bold peach flavour balanced by Krush and Motueka hops for a solid 3.75/5.",
     "blueskyPost": {
-      "status": "draft",
-      "text": "Just ordered Fuzzy Logic (6% Hazy IPA) at Stacks in Bruges, Belgium! 🍑✨ My first time trying Bracket Brewing and it's a cracking pint—strong peach flavour balanced by Krush and Motueka hops. Solid 3.75/5! 🍻 #BracketBrewing #Stacks #CraftBeer"
+      "status": "published",
+      "text": "Just ordered Fuzzy Logic (6% Hazy IPA) at Stacks in Bruges, Belgium! 🍑✨ My first time trying Bracket Brewing and it's a cracking pint—strong peach flavour balanced by Krush and Motueka hops. Solid 3.75/5! 🍻 #BracketBrewing #Stacks #CraftBeer",
+      "uri": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n4hui2z4ar25",
+      "cid": "bafyreicj3inqd62yejwzqeiofmxcicxf632knlluzpkbh4pc7zqwnin2se",
+      "postUrl": "https://bsky.app/profile/hoplogger.bsky.social/post/3n4hui2z4ar25",
+      "postedAt": "2026-12-12T12:04:24.117Z",
+      "hasImage": true,
+      "verified": true,
+      "mode": "live_bluesky_sync"
     },
     "instagramPost": {
       "status": "draft",
@@ -161,6 +194,9 @@
       "mediaUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_10/9bc889319dea14ef058e5f37e9b747ff_c_1620601602_raw.jpg"
     },
     "venueLocation": "Brugge België, West-Vlaanderen",
-    "venueUrl": "https://untappd.com/v/stacks/12371688"
+    "venueUrl": "https://untappd.com/v/stacks/12371688",
+    "postedPlatforms": [
+      "bluesky"
+    ]
   }
 ]

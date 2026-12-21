@@ -1,10 +1,100 @@
 {
   "postedIds": [
-    "1621111974"
+    "1621111974",
+    "1622618149",
+    "1622429557",
+    "1620601602"
   ],
   "duplicatesBlocked": 0,
   "lastBlocked": null,
   "history": [
+    {
+      "id": "1620601602",
+      "beerName": "Fuzzy Logic",
+      "brewery": "Bracket Brewing",
+      "style": "IPA - New England / Hazy",
+      "abv": "6%",
+      "rating": 3.75,
+      "venue": "Stacks",
+      "venueLocation": "Brugge België, West-Vlaanderen",
+      "photoUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_10/9bc889319dea14ef058e5f37e9b747ff_c_1620601602_raw.jpg",
+      "checkinDate": "2026-12-10T17:29:51.000Z",
+      "untappdUrl": "https://untappd.com/user/Albiwan/checkin/1620601602",
+      "firstPostedAt": "2026-12-21T12:27:19.940Z",
+      "postedAt": "2026-12-21T12:27:19.940Z",
+      "platforms": [
+        "bluesky"
+      ],
+      "hasPhoto": true,
+      "platformDetails": {
+        "bluesky": {
+          "status": "published",
+          "postedAt": "2026-12-12T12:04:24.117Z",
+          "url": "https://bsky.app/profile/hoplogger.bsky.social/post/3n4hui2z4ar25",
+          "postId": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n4hui2z4ar25",
+          "hasImage": true,
+          "verified": true
+        }
+      }
+    },
+    {
+      "id": "1622429557",
+      "beerName": "Smiling Politely",
+      "brewery": "As Intended",
+      "style": "Pale Ale - New Zealand",
+      "abv": "5.4%",
+      "rating": 4,
+      "venue": "Caps and Taps",
+      "venueLocation": "London United Kingdom, Greater London",
+      "photoUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_18/4278a660aa8cfa70a9dfff1e44678e8c_c_1622429557_raw.jpg",
+      "checkinDate": "2026-12-18T21:49:15.000Z",
+      "untappdUrl": "https://untappd.com/user/Albiwan/checkin/1622429557",
+      "firstPostedAt": "2026-12-21T12:27:19.935Z",
+      "postedAt": "2026-12-21T12:27:19.935Z",
+      "platforms": [
+        "bluesky"
+      ],
+      "hasPhoto": true,
+      "platformDetails": {
+        "bluesky": {
+          "status": "published",
+          "postedAt": "2026-12-21T12:21:28.955Z",
+          "url": "https://bsky.app/profile/hoplogger.bsky.social/post/3n56jmvhqhg2d",
+          "postId": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n56jmvhqhg2d",
+          "hasImage": true,
+          "verified": true
+        }
+      }
+    },
+    {
+      "id": "1622618149",
+      "beerName": "Tea Pot Disco",
+      "brewery": "Three Blind Mice Brewery",
+      "style": "Pale Ale - American",
+      "abv": "4.6%",
+      "rating": 3.5,
+      "venue": "The Cutter Inn",
+      "venueLocation": "Ely United Kingdom, Cambridgeshire",
+      "photoUrl": "https://images.untp.beer/crop?width=640&height=640&stripmeta=true&url=https://untappd.s3.amazonaws.com/photos/2026_12_19/f54f8032dc10896a636aa250f3a06faf_c_1622618149_raw.jpg",
+      "checkinDate": "2026-12-19T16:08:04.000Z",
+      "untappdUrl": "https://untappd.com/user/Albiwan/checkin/1622618149",
+      "firstPostedAt": "2026-12-21T12:27:19.931Z",
+      "postedAt": "2026-12-21T12:27:19.931Z",
+      "platforms": [
+        "bluesky"
+      ],
+      "hasPhoto": true,
+      "platformDetails": {
+        "bluesky": {
+          "status": "published",
+          "postedAt": "2026-12-21T12:20:30.485Z",
+          "url": "https://bsky.app/profile/hoplogger.bsky.social/post/3n56jl5rske2a",
+          "postId": "at://did:plc:mlcghzhmbxkc4nirzy7xwtug/app.bsky.feed.post/3n56jl5rske2a",
+          "hasImage": true,
+          "verified": true
+        }
+      }
+    },
     {
       "id": "1621111974",
       "beerName": "Straffe Hendrik Xmas Blend (2026)",
