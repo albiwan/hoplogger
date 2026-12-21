@@ -11,6 +11,7 @@ interface NavbarProps {
   onToggleTheme: () => void;
   untappdUser: string;
   pendingBlueskyComments?: number;
+  pendingDiscoverCount?: number;
   postedCount?: number;
 }
 
@@ -24,6 +25,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleTheme,
   untappdUser,
   pendingBlueskyComments = 0,
+  pendingDiscoverCount = 0,
   postedCount = 0,
 }) => {
   return (
@@ -69,6 +71,21 @@ export const Navbar: React.FC<NavbarProps> = ({
             {pendingBlueskyComments > 0 && (
               <span className="text-[10px] font-mono tabular-nums bg-blue-500/20 text-blue-300 px-1.5 py-0.2 rounded">
                 {pendingBlueskyComments}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => setActiveTab('discover')}
+            className={`whitespace-nowrap shrink-0 transition-colors pb-0.5 border-b-2 flex items-center gap-1.5 ${
+              activeTab === 'discover'
+                ? 'text-amber-400 border-amber-400 font-semibold'
+                : 'text-stone-300 hover:text-white border-transparent'
+            }`}
+          >
+            <span>Discover Beer</span>
+            {pendingDiscoverCount > 0 && (
+              <span className="text-[10px] font-mono tabular-nums bg-amber-500/20 text-amber-300 px-1.5 py-0.2 rounded">
+                {pendingDiscoverCount}
               </span>
             )}
           </button>

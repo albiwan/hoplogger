@@ -295,3 +295,85 @@ export interface AgentLog {
   message: string;
   details?: Record<string, any>;
 }
+
+export interface DiscoveryHashtag {
+  tag: string;
+  source: 'starter' | 'learned' | 'manual';
+  addedAt: string;
+  enabled: boolean;
+  seenCount: number;
+  hitCount: number;
+  approvedCount: number;
+  lastSeenAt: string | null;
+  lastScannedAt: string | null;
+  notes?: string;
+}
+
+export interface SuggestedHashtag {
+  tag: string;
+  seenCount: number;
+  exampleBeer?: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  status: 'suggested' | 'promoted' | 'dismissed';
+  recommendedByAI?: boolean;
+}
+
+export interface DiscoveredBlueskyPost {
+  uri: string;
+  cid: string;
+  rootPostUri: string;
+  rootPostCid: string;
+  postUrl?: string;
+  authorDid: string;
+  authorHandle: string;
+  authorDisplayName?: string;
+  authorAvatar?: string | null;
+  text: string;
+  altText?: string | null;
+  photoUrl?: string | null;
+  hasPhoto: boolean;
+  postedAt: string;
+  discoveredAt: string;
+  matchedTags: string[];
+  postTags: string[];
+  externalUrl?: string | null;
+  isLikelyCheckin: boolean;
+  checkinReason?: string;
+  beerName?: string | null;
+  brewery?: string | null;
+  style?: string | null;
+  venue?: string | null;
+  research?: BeerLookupDetails | null;
+  status: 'new' | 'draft' | 'replied' | 'dismissed' | 'failed';
+  draftReplyText?: string;
+  personality?: string;
+  personalityLabel?: string;
+  replyUri?: string;
+  replyCid?: string;
+  replyUrl?: string;
+  replyText?: string;
+  repliedAt?: string;
+  verified?: boolean;
+  errorMessage?: string;
+}
+
+export interface BlueskyDiscoverSettings {
+  enabled: boolean;
+  intervalMinutes: number;
+  lookbackHours: number;
+  maxDraftsPerScan: number;
+  autoResearchTopMatches: boolean;
+  defaultPersonality?: string;
+  lastScannedAt: string | null;
+  nextScanAt: string | null;
+  lastError: string | null;
+}
+
+export interface BlueskyDiscoverState {
+  settings: BlueskyDiscoverSettings;
+  hashtags: DiscoveryHashtag[];
+  suggestedHashtags: SuggestedHashtag[];
+  posts: DiscoveredBlueskyPost[];
+}
+
