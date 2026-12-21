@@ -8,8 +8,9 @@ import { CredentialsModal } from './components/CredentialsModal';
 import { NewCheckinModal } from './components/NewCheckinModal';
 import { PulledCheckinsList } from './components/PulledCheckinsList';
 import { BlueskyCommentsPanel } from './components/BlueskyCommentsPanel';
+import { BlueskyDiscoverPanel } from './components/BlueskyDiscoverPanel';
 import { PostedBeersTracker } from './components/PostedBeersTracker';
-import { Checkin, AppCredentials, AgentLog, POST_TONES, PostTone, BlueskyCommentItem, PersonalityProfile, PostedTrackerData } from './types';
+import { Checkin, AppCredentials, AgentLog, POST_TONES, PostTone, BlueskyCommentItem, BlueskyDiscoverState, PersonalityProfile, PostedTrackerData } from './types';
 import { Beer, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
 export default function App() {
@@ -54,6 +55,10 @@ export default function App() {
   const [isCheckingComments, setIsCheckingComments] = useState(false);
   const [busyCommentUri, setBusyCommentUri] = useState<string | null>(null);
 
+  const [discoverState, setDiscoverState] = useState<BlueskyDiscoverState | null>(null);
+  const [isScanningDiscover, setIsScanningDiscover] = useState(false);
+  const [busyDiscoverUri, setBusyDiscoverUri] = useState<string | null>(null);
+
   const getLocalDateKey = (d = new Date()) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -74,13 +79,14 @@ export default function App() {
   // Load initial data
   const fetchData = async () => {
     try {
-      const [checkinsRes, credsRes, logsRes, commentsRes, personalitiesRes, postedRes] = await Promise.all([
+      const [checkinsRes, credsRes, logsRes, commentsRes, personalitiesRes, postedRes, discoverRes] = await Promise.all([
         fetch('/api/checkins'),
         fetch('/api/credentials'),
         fetch('/api/logs'),
         fetch('/api/bluesky/comments'),
         fetch('/api/personalities'),
         fetch('/api/posted-checkins'),
+        fetch('/api/bluesky/discover'),
       ]);
 
       if (checkinsRes.ok) {
@@ -118,6 +124,18 @@ export default function App() {
         const ptData = await postedRes.json();
         setPostedTracker(ptData.postedCheckins || ptData || null);
       }
+
+      if (discoverRes.ok) {
+        const dData = await discoverRes.json();
+        if (dData.success) {
+          setDiscoverState({
+            settings: dData.settings,
+            hashtags: dData.hashtags || [],
+            suggestedHashtags: dData.suggestedHashtags || [],
+            posts: dData.posts || [],
+          });
+        }
+      }
     } catch (e) {
       console.error('Error fetching Hoplogger initial state:', e);
     }
@@ -145,6 +163,19 @@ export default function App() {
           setBlueskyComments(data.comments || []);
           setLastCommentsCheckedAt(data.lastCheckedAt || null);
           setCommentsLastError(data.lastError || null);
+        })
+        .catch(() => {});
+      fetch('/api/bluesky/discover')
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.success) {
+            setDiscoverState({
+              settings: data.settings,
+              hashtags: data.hashtags || [],
+              suggestedHashtags: data.suggestedHashtags || [],
+              posts: data.posts || [],
+            });
+          }
         })
         .catch(() => {});
     }, 12000);
@@ -988,7 +1019,253 @@ export default function App() {
     }
   };
 
+  // ---------------- BLUESKY COMMUNITY DISCOVERY HANDLERS ---------------- //
+
+  const handleScanDiscoverNow = async () => {
+    setIsScanningDiscover(true);
+    try {
+      const res = await fetch('/api/bluesky/discover/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.state) {
+        setDiscoverState({
+          settings: data.state.settings,
+          hashtags: data.state.hashtags || [],
+          suggestedHashtags: data.state.suggestedHashtags || [],
+          posts: data.state.posts || [],
+        });
+        const learnedMsg = data.newlyLearnedTags?.length
+          ? ` Learned ${data.newlyLearnedTags.length} new hashtag${data.newlyLearnedTags.length === 1 ? '' : 's'}!`
+          : '';
+        showToast(
+          data.discoveredCount > 0
+            ? `Found ${data.discoveredCount} beer check-in${data.discoveredCount === 1 ? '' : 's'} and drafted ${data.draftedCount} reply box item${data.draftedCount === 1 ? '' : 's'}.${learnedMsg}`
+            : `Scanned ${data.scannedTags?.length || 0} hashtags — no new beer check-ins right now.${learnedMsg}`,
+          data.discoveredCount > 0 ? 'success' : 'info'
+        );
+      } else if (res.status === 409) {
+        showToast(data.message || 'A Bluesky discovery scan is already running.', 'info');
+      } else {
+        showToast(`Bluesky discovery scan failed: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Bluesky discovery scan error: ${err.message}`, 'error');
+    } finally {
+      setIsScanningDiscover(false);
+    }
+  };
+
+  const handleUpdateDiscoverSettings = async (patch: {
+    enabled?: boolean;
+    intervalMinutes?: number;
+    lookbackHours?: number;
+    autoResearchTopMatches?: boolean;
+    defaultPersonality?: string;
+  }) => {
+    try {
+      const res = await fetch('/api/bluesky/discover/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.settings) {
+        setDiscoverState((prev) => (prev ? { ...prev, settings: data.settings } : prev));
+        showToast(
+          data.settings.enabled
+            ? `Discovery schedule set to every ${data.settings.intervalMinutes === 60 ? 'hour' : `${data.settings.intervalMinutes}m`} (${data.settings.lookbackHours}h window).`
+            : 'Hourly Bluesky discovery paused.'
+        );
+      } else {
+        showToast(`Could not update discovery settings: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Discovery settings error: ${err.message}`, 'error');
+    }
+  };
+
+  const handleResearchDiscoverPost = async (uri: string, personality: string, forceResearch: boolean) => {
+    setBusyDiscoverUri(uri);
+    try {
+      const res = await fetch('/api/bluesky/discover/research', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uri, personality, forceResearch }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.post) {
+        setDiscoverState((prev) =>
+          prev
+            ? { ...prev, posts: prev.posts.map((p) => (p.uri === uri ? data.post : p)) }
+            : prev
+        );
+        showToast('Researched beer and updated your review draft!');
+      } else {
+        showToast(`Research & draft failed: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Research error: ${err.message}`, 'error');
+    } finally {
+      setBusyDiscoverUri(null);
+    }
+  };
+
+  const handleApproveDiscoverReply = async (uri: string, replyText: string) => {
+    setBusyDiscoverUri(uri);
+    try {
+      const res = await fetch('/api/bluesky/discover/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uri, replyText }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.post) {
+        setDiscoverState((prev) =>
+          prev
+            ? { ...prev, posts: prev.posts.map((p) => (p.uri === uri ? data.post : p)) }
+            : prev
+        );
+        showToast(`Posted reply live to @${data.post.authorHandle}!`);
+        fetch('/api/bluesky/discover')
+          .then((r) => r.json())
+          .then((d) => {
+            if (d.success) {
+              setDiscoverState({
+                settings: d.settings,
+                hashtags: d.hashtags || [],
+                suggestedHashtags: d.suggestedHashtags || [],
+                posts: d.posts || [],
+              });
+            }
+          })
+          .catch(() => {});
+      } else if (res.status === 409) {
+        showToast(data.error || 'Already replied to this Bluesky post.', 'info');
+      } else {
+        showToast(`Could not post reply: ${data.error || 'Unknown error'}`, 'error');
+      }
+    } catch (err: any) {
+      showToast(`Reply error: ${err.message}`, 'error');
+    } finally {
+      setBusyDiscoverUri(null);
+    }
+  };
+
+  const handleUpdateDiscoverPostStatus = async (uri: string, status: 'dismissed' | 'draft' | 'new') => {
+    setBusyDiscoverUri(uri);
+    try {
+      const res = await fetch('/api/bluesky/discover/post-status', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uri, status }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.post) {
+        setDiscoverState((prev) =>
+          prev
+            ? { ...prev, posts: prev.posts.map((p) => (p.uri === uri ? data.post : p)) }
+            : prev
+        );
+        showToast(status === 'dismissed' ? 'Post dismissed from review queue.' : 'Post restored to review queue.', 'info');
+      } else {
+        showToast(data.error || 'Could not update post status.', 'error');
+      }
+    } catch (err: any) {
+      showToast(`Status update error: ${err.message}`, 'error');
+    } finally {
+      setBusyDiscoverUri(null);
+    }
+  };
+
+  const handleAddDiscoverHashtag = async (tag: string, notes?: string) => {
+    try {
+      const res = await fetch('/api/bluesky/discover/hashtags', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tag, notes }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setDiscoverState((prev) =>
+          prev
+            ? { ...prev, hashtags: data.hashtags || [], suggestedHashtags: data.suggestedHashtags || [] }
+            : prev
+        );
+        showToast(`Added #${tag.replace(/^#+/, '').toLowerCase()} to discovery hashtags.`);
+      } else {
+        showToast(data.error || 'Could not add hashtag.', 'error');
+      }
+    } catch (err: any) {
+      showToast(`Add hashtag error: ${err.message}`, 'error');
+    }
+  };
+
+  const handleToggleDiscoverHashtag = async (tag: string, enabled: boolean) => {
+    try {
+      const res = await fetch(`/api/bluesky/discover/hashtags/${encodeURIComponent(tag)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setDiscoverState((prev) =>
+          prev
+            ? { ...prev, hashtags: data.hashtags || [], suggestedHashtags: data.suggestedHashtags || [] }
+            : prev
+        );
+      }
+    } catch (err: any) {
+      showToast(`Toggle hashtag error: ${err.message}`, 'error');
+    }
+  };
+
+  const handleDeleteDiscoverHashtag = async (tag: string) => {
+    try {
+      const res = await fetch(`/api/bluesky/discover/hashtags/${encodeURIComponent(tag)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setDiscoverState((prev) =>
+          prev
+            ? { ...prev, hashtags: data.hashtags || [], suggestedHashtags: data.suggestedHashtags || [] }
+            : prev
+        );
+        showToast(`Removed #${tag} from active hashtags.`, 'info');
+      }
+    } catch (err: any) {
+      showToast(`Delete hashtag error: ${err.message}`, 'error');
+    }
+  };
+
+  const handleDismissDiscoverSuggestion = async (tag: string) => {
+    try {
+      const res = await fetch(`/api/bluesky/discover/hashtags/${encodeURIComponent(tag)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dismissSuggestion: true }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setDiscoverState((prev) =>
+          prev
+            ? { ...prev, hashtags: data.hashtags || [], suggestedHashtags: data.suggestedHashtags || [] }
+            : prev
+        );
+      }
+    } catch (err: any) {
+      showToast(`Ignore hashtag error: ${err.message}`, 'error');
+    }
+  };
+
   const pendingBlueskyComments = blueskyComments.filter((c) => c.status !== 'replied').length;
+  const pendingDiscoverCount = (discoverState?.posts || []).filter(
+    (p) => p.status === 'new' || p.status === 'draft' || p.status === 'failed'
+  ).length;
 
   // Calculate live stats
   const stats = {
@@ -1021,6 +1298,7 @@ export default function App() {
         onToggleTheme={() => setIsDarkMode(!isDarkMode)}
         untappdUser={credentials?.untappd?.username || 'Albiwan'}
         pendingBlueskyComments={pendingBlueskyComments}
+        pendingDiscoverCount={pendingDiscoverCount}
         postedCount={postedTracker?.summary?.totalPosted ?? postedTracker?.history?.length ?? 0}
       />
 
@@ -1188,6 +1466,27 @@ export default function App() {
               onRegenerateReply={handleRegenerateCommentReply}
               onPublishReply={handlePublishCommentReply}
               onUpdateMonitorSettings={handleUpdateBlueskyMonitor}
+            />
+          </div>
+        )}
+
+        {/* Tab: Bluesky Beer Discovery & Review Box */}
+        {activeTab === 'discover' && (
+          <div className="space-y-6">
+            <BlueskyDiscoverPanel
+              discoverState={discoverState}
+              personalities={personalities}
+              isScanning={isScanningDiscover}
+              busyPostUri={busyDiscoverUri}
+              onScanNow={handleScanDiscoverNow}
+              onUpdateSettings={handleUpdateDiscoverSettings}
+              onResearchAndDraft={handleResearchDiscoverPost}
+              onApproveReply={handleApproveDiscoverReply}
+              onUpdatePostStatus={handleUpdateDiscoverPostStatus}
+              onAddHashtag={handleAddDiscoverHashtag}
+              onToggleHashtag={handleToggleDiscoverHashtag}
+              onDeleteHashtag={handleDeleteDiscoverHashtag}
+              onDismissSuggestion={handleDismissDiscoverSuggestion}
             />
           </div>
         )}

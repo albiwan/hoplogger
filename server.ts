@@ -30,6 +30,7 @@ const LOGS_FILE = path.join(DATA_DIR, 'agent_logs.json');
 const POSTED_CHECKINS_FILE = path.join(DATA_DIR, 'posted_checkins.json');
 const DELETION_REQUESTS_FILE = path.join(DATA_DIR, 'deletion_requests.json');
 const BLUESKY_REPLIES_FILE = path.join(DATA_DIR, 'bluesky_replies.json');
+const BLUESKY_DISCOVER_FILE = path.join(DATA_DIR, 'bluesky_discover.json');
 const PERSONALITIES_FILE = path.join(DATA_DIR, 'personalities.json');
 
 // Ensure data directory exists
@@ -1690,17 +1691,144 @@ function ensureRequiredHashtags(text: string, requiredTags: string[], maxLen?: n
   return result;
 }
 
-function sanitizeServedPhrasing(text: string, isServedAtVenue: boolean): string {
+const VARIED_SERVED_PHRASES: Record<string, string[]> = {
+  justPoured: [
+    'On the table in front of me:',
+    'Freshly tapped and looking dangerous:',
+    'Just landed:',
+    'Right then, first glass:',
+    'Settling in with',
+    'Straight into',
+    'Giving this a proper go:'
+  ],
+  justOrdered: [
+    'Gone for',
+    'Couldn’t resist',
+    'Diving into',
+    'Opted for',
+    'Snagged a glass of',
+    'Tucking into'
+  ],
+  poured: [
+    'savouring',
+    'working my way through',
+    'getting stuck into',
+    'sampling',
+    'trying'
+  ],
+  myself: [
+    'savouring',
+    'nursing',
+    'sipping',
+    'taking on',
+    'getting acquainted with'
+  ]
+};
+
+const OVERUSED_OPENER_REPLACEMENTS = [
+  'Onto',
+  'Currently nursing',
+  'Right then —',
+  'Cannot stop smiling about',
+  'First proper taste of',
+  'Settling in with',
+  'Just got stuck into',
+  'Hands down, what a find:',
+  'Plot twist in a glass:',
+  'Diving straight into',
+  'Making room for',
+  'Well hello,',
+  'Say hello to',
+  'Tucking into',
+  'No regrets about',
+  'Straight from the tap —'
+];
+
+const BLUESKY_CREATIVE_ANGLES: { id: string; label: string; direction: string }[] = [
+  { id: 'flavour-first', label: 'Flavour Punch First', direction: 'Open immediately with the standout aroma, taste, or texture before revealing the beer name, brewery, or venue.' },
+  { id: 'venue-scene', label: 'Pub Postcard', direction: 'Lead with a vivid 3–6 word snapshot of the pub, bar, or town vibe, then drop straight into the beer.' },
+  { id: 'verdict-first', label: 'Verdict First', direction: 'Open with your punchy gut reaction or score verdict right up front, then briskly unpack the beer, place, and tasting notes.' },
+  { id: 'cheeky-banter', label: 'Cheeky Pub Banter', direction: 'Start with a wry, playful British quip, cheeky confession, or mock-dramatic aside before naming the beer and place.' },
+  { id: 'bold-contrast', label: 'Expectation vs Reality', direction: 'Frame the post around a surprise or contrast ("Wasn\'t expecting...", "Thought I knew what this would do...") with playful energy.' },
+  { id: 'sensory-fragments', label: 'Punchy Fragments', direction: 'Experiment with crisp, breathless short fragments for rhythm (e.g. "Hazy gold. Massive citrus. Zero regrets.") before weaving in the location, rating, and hashtags.' },
+  { id: 'brewery-shoutout', label: 'Brewery Spotlight', direction: 'Kick off by reacting to the brewery itself — their track record, boldness, or being a first-time discovery — then land the glass in front of you.' },
+  { id: 'rhetorical-hook', label: 'Rhetorical Question', direction: 'Open with a fun, engaging question aimed at beer mates on Bluesky, then answer it with the beer, venue, location, and score.' },
+  { id: 'guilty-pleasure', label: 'Honest Confession', direction: 'Write like a cheeky confession ("Said I was stopping at one...", "Consider my evening derailed by...") while keeping it witty and natural.' },
+  { id: 'hop-geek', label: 'Hop / Style Deep-Dive', direction: 'Open straight on the style, ABV, or standout hop/malt character like an excited beer nerd talking to a mate at the bar.' },
+  { id: 'weather-mood', label: 'Mood & Moment', direction: 'Anchor the opening in the moment or mood (e.g. antidote to the weather, end-of-week reward, slow afternoon pint) without cliché verbs.' },
+  { id: 'theatrical-praise', label: 'Wild Theatrics', direction: 'Go playful and slightly over-the-top in British fashion (e.g. "Give the brewer a knighthood...", "Ring the bell...") scaled honestly to the rating.' },
+  { id: 'text-a-mate', label: 'Text-a-Mate Drop', direction: 'Drop right into the sentence casually as if messaging a mate mid-pint ("Honestly, drop whatever you\'re doing if you see...").' },
+  { id: 'name-drop', label: 'Beer Name Headline', direction: 'Start directly with the beer name as a punchy mini-headline or exclamation, followed by the tasting reaction and where in the world you are.' },
+  { id: 'suspense-rating', label: 'Build-Up to Score', direction: 'Tease the flavours quickly first and snap into the rating at the end like a crisp mic-drop punchline.' },
+  { id: 'cellar-verdict', label: 'Dry Understatement', direction: 'Use classic razor-dry British understatement ("Not entirely dreadful, this...", "Does a surprisingly decent job of...") tailored playfully to the score.' }
+];
+
+function pickNonRepeating<T>(items: T[], avoidPredicate: (item: T) => boolean, seedText = ''): T {
+  const candidates = items.filter((item) => !avoidPredicate(item));
+  const pool = candidates.length > 0 ? candidates : items;
+  const randomIdx = Math.floor(Math.random() * pool.length);
+  const seedOffset = seedText ? seedText.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0) : 0;
+  return pool[(randomIdx + seedOffset) % pool.length];
+}
+
+function getRecentBlueskyPosts(limit = 8): string[] {
+  try {
+    if (!fs.existsSync(CHECKINS_FILE)) return [];
+    const parsed = JSON.parse(fs.readFileSync(CHECKINS_FILE, 'utf-8'));
+    const list = Array.isArray(parsed) ? parsed : (parsed.checkins || []);
+    return list
+      .map((c: any) => String(c?.blueskyPost?.text || '').trim())
+      .filter((t: string) => t.length > 15)
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+function sanitizeServedPhrasing(text: string, isServedAtVenue: boolean, recentTexts: string[] = []): string {
   if (!isServedAtVenue || !text) return text;
+  const recentJoined = recentTexts.join(' \n ').toLowerCase();
+  const choose = (pool: string[]) =>
+    pickNonRepeating(pool, (phrase) => recentJoined.includes(phrase.toLowerCase()), text);
+
   return text
-    .replace(/\bI['’]ve just poured\b/gi, "I've just been served")
-    .replace(/\bI just poured\b/gi, 'I just ordered')
-    .replace(/\bI['’]ve poured\b/gi, 'I was just served')
-    .replace(/\bI poured myself\b/gi, 'I ordered')
-    .replace(/\bI poured\b/gi, 'I was served')
-    .replace(/\bpouring myself\b/gi, 'having')
-    .replace(/\bpoured myself\b/gi, 'ordered')
-    .replace(/\bjust poured myself\b/gi, 'just ordered');
+    .replace(/\bI['’]ve just poured\b/gi, () => choose(VARIED_SERVED_PHRASES.justPoured))
+    .replace(/\bI just poured\b/gi, () => choose(VARIED_SERVED_PHRASES.justOrdered))
+    .replace(/\bI['’]ve poured\b/gi, () => choose(VARIED_SERVED_PHRASES.poured))
+    .replace(/\bI poured myself\b/gi, () => choose(VARIED_SERVED_PHRASES.justOrdered))
+    .replace(/\bI poured\b/gi, () => choose(VARIED_SERVED_PHRASES.poured))
+    .replace(/\bpouring myself\b/gi, () => choose(VARIED_SERVED_PHRASES.myself))
+    .replace(/\bpoured myself\b/gi, () => choose(VARIED_SERVED_PHRASES.justOrdered))
+    .replace(/\bjust poured myself\b/gi, () => choose(VARIED_SERVED_PHRASES.justOrdered));
+}
+
+function breakClichéBlueskyOpener(
+  text: string,
+  recentTexts: string[],
+  allowCharacterVoice: boolean
+): string {
+  if (!text || allowCharacterVoice) return text;
+  const trimmed = text.trim();
+  const clichéRegex = /^(?:I['’]ve\s+just\s+been\s+served|I\s+was\s+just\s+served|I\s+was\s+served|I['’]ve\s+just\s+ordered|I\s+just\s+ordered|Just\s+ordered|I\s+ordered)\s+(?:(?:a|an)\s+(?:cracking|lovely|solid|proper|tasty|cold|fresh|cheeky|nice|decent|great|brilliant)?\s*(?:pint|half|glass|can|bottle|pour)\s+of\s+|(?:a|an)\s+)?/i;
+  if (!clichéRegex.test(trimmed)) return trimmed;
+
+  const recentJoined = recentTexts.join(' \n ').toLowerCase();
+  const opener = pickNonRepeating(
+    OVERUSED_OPENER_REPLACEMENTS,
+    (candidate) => recentJoined.includes(candidate.toLowerCase()),
+    trimmed
+  );
+
+  const remainder = trimmed.replace(clichéRegex, '').trim();
+  if (!remainder) return trimmed;
+
+  // Keep the replacement natural whether the opener ends with punctuation or takes a noun phrase
+  const separator = /[:—-]$/.test(opener) ? ' ' : ' ';
+  const finalCandidate = `${opener}${separator}${remainder}`;
+  if (finalCandidate.length <= 300) {
+    return finalCandidate;
+  }
+  return trimmed;
 }
 
 interface StoredPersonality {
@@ -1983,14 +2111,35 @@ async function generateSocialPosts(
     ? (activePersonality.sourceWork ? `${activePersonality.name} (${activePersonality.sourceWork})` : activePersonality.name)
     : 'None';
 
+  // Anti-repetition memory: inspect recent Bluesky posts and pick a fresh creative angle
+  const recentBlueskyTexts = getRecentBlueskyPosts(8).filter(
+    (t) => !checkin.beerName || !t.toLowerCase().includes(String(checkin.beerName).toLowerCase())
+  );
+  const recentOpenersJoined = recentBlueskyTexts.slice(0, 5).join(' \n ').toLowerCase();
+  const chosenAngle = pickNonRepeating(
+    BLUESKY_CREATIVE_ANGLES,
+    (angle) => {
+      if (angle.id === 'rhetorical-hook' && recentOpenersJoined.includes('?')) return true;
+      if (angle.id === 'verdict-first' && /^\d(\.\d+)?\/5/.test(recentOpenersJoined)) return true;
+      return false;
+    },
+    `${checkin.id || checkin.beerName}-${Date.now()}`
+  );
+
+  const recentAvoidBlock = recentBlueskyTexts.length > 0
+    ? `\nRECENT BLUESKY POSTS (FOR VARIETY — DO NOT COPY THEIR OPENING WORDS, RHYTHM, OR SENTENCE STRUCTURE):\n${recentBlueskyTexts.slice(0, 5).map((t, i) => `${i + 1}. "${t.slice(0, 140)}"`).join('\n')}`
+    : '';
+
   addLog(
     'info',
     'AI Copy Generator',
     activePersonality
-      ? `Prompting Gemini as ${personalityDisplay} (${tone.label.toLowerCase()} British English) for ${checkin.beerName}...`
-      : `Prompting Gemini to craft ${tone.label.toLowerCase()} British English first-person posts for ${checkin.beerName}...`,
+      ? `Prompting Gemini as ${personalityDisplay} (${tone.label.toLowerCase()} British English, angle: ${chosenAngle.label}) for ${checkin.beerName}...`
+      : `Prompting Gemini for ${tone.label.toLowerCase()} British English copy (angle: ${chosenAngle.label}) for ${checkin.beerName}...`,
     {
       tone: tone.id,
+      creativeAngle: chosenAngle.id,
+      creativeAngleLabel: chosenAngle.label,
       personality: activePersonality?.id || 'none',
       hasCustomNotes: Boolean(customNotes),
       venueLocation: venueLocationLabel || null,
@@ -2015,7 +2164,7 @@ ACTIVE WRITING PERSONALITY (CRITICAL — WRITE AS THIS PERSON):
 - Vocabulary & Idioms: ${activePersonality.vocabularyAndIdioms}
 - Signature Phrases / Turns of Phrase (weave naturally where fitting, never force all of them at once): ${activePersonality.signaturePhrases.join(' | ')}
 - Roleplay Mandate: ${activePersonality.systemInstruction}
-- CRITICAL PERSPECTIVE RULE: Write Bluesky, Instagram, and Facebook strictly AS IF YOU ARE ${activePersonality.name} — as though ${activePersonality.name} personally visited ${rawVenue || 'this pub'}, was served "${checkin.beerName}", reacted to the ${checkin.rating}/5 score and tasting notes in their own unmistakable voice, and is posting directly to their own social feeds! Do NOT describe ${activePersonality.name} in the third person; speak directly AS them in first person ("I", "my").`
+- CRITICAL PERSPECTIVE RULE: Write Bluesky, Instagram, and Facebook strictly AS IF YOU ARE ${activePersonality.name} — as though ${activePersonality.name} personally visited ${rawVenue || 'this pub'}, tried "${checkin.beerName}", reacted to the ${checkin.rating}/5 score and tasting notes in their own unmistakable voice, and is posting directly to their own social feeds! Do NOT describe ${activePersonality.name} in the third person; speak directly AS them in first person ("I", "my").`
     : '';
 
   const prompt = `
@@ -2033,39 +2182,44 @@ Untappd Review / Tasting Notes: "${checkin.comment || 'Tasting great!'}"
 
 Requested Post Type / Tone: ${tone.label}
 Tone Guidance: ${tone.styleDirection}
+CREATIVE EXPERIMENT ANGLE FOR THIS POST (FOLLOW THIS BOLDLY): ${chosenAngle.label} — ${chosenAngle.direction}
+${recentAvoidBlock}
 ${personalityBlock}
 ${customNotes ? `Additional Style Direction: ${customNotes}` : ''}
 
-STRICT LANGUAGE, VOICE, SERVING, LOCATION & HASHTAG RULES:
+STRICT LANGUAGE, VOICE, ORIGINALITY, SERVING, LOCATION & HASHTAG RULES:
 - Write EXCLUSIVELY in British English (UK spelling, grammar, and natural pub vocabulary: e.g., flavour, colour, favourite, humour, pint, pub, cheers, cracking, proper, cosy, savour, -ise/-our/-re). NEVER use American English spellings or phrasing (never flavor, color, favorite, humor, realized, neighborhood, canceled, etc.).
-- You MUST write strictly in the FIRST PERSON ("I", "my", "I'm", "me", "I ordered", "I was served") as the exact person drinking and posting${activePersonality ? ` — fully embodying ${activePersonality.name}'s unmistakable voice and sarcasm/humour` : ''}.
+- You MUST write strictly from my own perspective in the FIRST PERSON ("I", "my", "me" — natural clipped fragments are great too when they still clearly read as my own take!)${activePersonality ? ` — fully embodying ${activePersonality.name}'s unmistakable voice and sarcasm/humour` : ''}.
+- BANNED REPETITIVE OPENERS (NEVER use these tired formulas!):
+  Do NOT start Bluesky, Instagram, or Facebook with: "I've just been served", "I was just served", "I was served", "I just ordered", "I've just ordered", "I ordered", "Just ordered", "I've just poured", "I just poured", "Checking in", or "Currently enjoying".
+  Be wild, surprising, conversational, and genuinely varied — write like a witty real human at a pub, NOT a template!
 - SERVED AT VENUE RULE: ${
     isServedAtVenue
-      ? `Because this was at a venue (${rawVenue}), the beer was SERVED by staff — NEVER use phrases like "I poured", "I've poured", "I just poured", "I've just poured", "poured myself", or "pouring myself". Instead use natural phrasing suited to the voice (e.g. "was served", "ordered", "handed", "presented with", "enjoying a pint of", "endured", or "tucking into").`
-      : `Avoid phrases like "I just poured" unless clearly opening a can/bottle at home; prefer "enjoying", "sipping", "trying", or "having".`
+      ? `Because this was at a venue (${rawVenue}), the beer was made/served by bar staff — NEVER imply I pulled the pint or poured it myself (never write "I poured", "I've poured", "I just poured", "poured myself"). You do NOT need to mention "serving" or "ordering" at all — lead straight with the flavour, vibe, joke, question, verdict, or beer name!`
+      : `Avoid clichés like "I just poured"; jump straight into the flavour, mood, verdict, or playful observation.`
   }
 - NEVER write in the third person. Do NOT mention "Albiwan", "@Albiwan", "the drinker", "this beer lover", "he", "she", or "they" when referring to the person drinking or reviewing the beer.
 - WORLD LOCATION REQUIREMENT: In the Bluesky post, Instagram post, AND Facebook post, explicitly reference where in the world the venue is located in natural British English (for example, if the geographic location is "Brugge België, West-Vlaanderen", write "in Bruges, Belgium"; if "Watou België, West-Vlaanderen", write "in Watou, Belgium"; if London, write "in London, UK"). Translate any Dutch/local country spellings like "België" into natural British English ("Belgium").
 - BREWERY & VENUE HASHTAGS REQUIREMENT: The Bluesky post, Instagram caption, AND Facebook post MUST each include ${breweryTag ? `the brewery hashtag ${breweryTag}` : 'a hashtag for the brewery'}${venueTag ? ` AND the venue hashtag ${venueTag}` : ' AND a hashtag for the venue'}.
 
-Convert this check-in into THREE distinct, authentic, natural-language British English first-person social media posts${activePersonality ? ` written AS ${personalityDisplay}` : ` matching the requested "${tone.label}" tone`}:
+Convert this check-in into THREE distinct, bold, authentic, natural-language British English posts (each with a DIFFERENT opening line!)${activePersonality ? ` written AS ${personalityDisplay}` : ` matching the requested "${tone.label}" tone`}:
 
 1. Bluesky Post:
-- Strictly in British English and first person ("I" / "my")${activePersonality ? ` in the unmistakable voice of ${activePersonality.name}` : ''}. Never refer to the drinker in the third person, and never say "I poured" when served at a venue.
+- Follow the creative angle "${chosenAngle.label}" boldly — make it sound fresh, spontaneous, and completely unlike the recent posts listed above!
+- Strictly in British English and first-person perspective${activePersonality ? ` in the unmistakable voice of ${activePersonality.name}` : ''}. No banned repetitive openers, and never say "I poured" when served at a venue.
 - Strictly under 285 characters total (hard Bluesky ceiling is 300 characters, including hashtags!).
 - Clearly convey the beer name, brewery, venue, where in the world the venue was, and rating (${checkin.rating}/5).
 - Reflect the tasting notes${activePersonality ? ` filtered through ${activePersonality.name}'s signature wit and tone` : ` in the "${tone.label}" voice`}.
 - MUST include ${requiredTags.join(' ')} (prioritising ${requiredTags.join(' ')} so total stays under 285 characters).
 
 2. Instagram Post:
-- Strictly in British English and first person ("I" / "my" / "I'm")${activePersonality ? ` completely in character as ${personalityDisplay}` : ''}. Never refer to the drinker in the third person, and never say "I poured" when served at a venue.
-- Open with a strong first line unmistakably true to ${activePersonality ? activePersonality.name : `the "${tone.label}" tone`}.
+- Strictly in British English and first person${activePersonality ? ` completely in character as ${personalityDisplay}` : ''}. Use a different opening hook than Bluesky!
 - Mention the beer name, brewery, venue, where in the world the venue was (city and country in British English), the ${checkin.rating}/5 rating, and the tasting notes naturally.
 - End with a short conversational closing line or question to followers that fits ${activePersonality ? activePersonality.name : `the "${tone.label}" tone`}.
 - Include 5-9 tailored hashtags that MUST include ${requiredTags.join(' ')}.
 
 3. Facebook Post:
-- Strictly in British English and first person ("I" / "my" / "I'm")${activePersonality ? ` written completely in character as ${personalityDisplay}` : ' written naturally for Facebook friends and craft beer mates'}. Never refer to the drinker in the third person, and never say "I poured" when served at a venue.
+- Strictly in British English and first person${activePersonality ? ` written completely in character as ${personalityDisplay}` : ' written naturally for Facebook friends and craft beer mates'}. Use a different opening hook than Bluesky and Instagram!
 - Mention the beer name, brewery, style/ABV if helpful, venue, where in the world the venue was (city and country in British English), the ${checkin.rating}/5 rating, and the tasting notes${checkin.photoUrl ? ' (accompanying the check-in photo)' : ' (text-only update)'}.
 - End with a fitting closing remark${activePersonality ? ` in ${activePersonality.name}'s voice` : ''}.
 - Include 3-6 natural hashtags that MUST include ${requiredTags.join(' ')}.
@@ -2074,8 +2228,8 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
 `;
 
   const systemInstructionText = activePersonality
-    ? `${activePersonality.systemInstruction} You must also honour the "${tone.label}" pacing (${tone.styleDirection}). Always write strictly in British English (UK spellings such as flavour, colour, favourite, humour, -ise/-our/-re) and strictly in the first person ("I", "my", "me") AS ${personalityDisplay}. When served at a venue, never write "I poured" or "I've just poured". Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in every post. Never mention "Albiwan" or write in the third person, and keep Bluesky strictly under 285 characters.`
-    : `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and strictly in first person ("I", "my", "I'm", "me") as the person who checked in the beer and is posting to their own Bluesky, Instagram, and Facebook feeds. When the check-in is at a pub, bar, or venue, the beer was served to me — never write "I poured" or "I've just poured". Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in every post. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never use American English spellings. Never sound corporate or robotic, and stay faithful to my tasting notes and rating.`;
+    ? `${activePersonality.systemInstruction} You must also honour the "${tone.label}" pacing (${tone.styleDirection}) and the creative angle "${chosenAngle.label}" (${chosenAngle.direction}). Always write strictly in British English (UK spellings such as flavour, colour, favourite, humour, -ise/-our/-re) and first person AS ${personalityDisplay}. Never fall back on wooden openers like "I've just been served", "I was served", "I ordered", or "I poured". Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in every post. Never mention "Albiwan" or write in the third person, and keep Bluesky strictly under 285 characters.`
+    : `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and first-person perspective as the person who checked in the beer. Be inventive, playful, spontaneous, and varied — embrace the creative angle "${chosenAngle.label}" (${chosenAngle.direction}) and NEVER start posts with tired formulas like "I've just been served", "I was served", "I just ordered", "I ordered", "Just ordered", or "I poured". When at a pub, bar, or venue, never claim you poured the beer yourself — you don't even need to mention ordering or serving at all! Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in every post. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never sound corporate or robotic.`;
 
   const maxAttempts = 3;
   let lastError: any = null;
@@ -2093,10 +2247,10 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
             type: Type.OBJECT,
             properties: {
               hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook in British English" },
-              tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in British English and first person (I/my)" },
-              blueskyText: { type: Type.STRING, description: "British English first-person Bluesky post text strictly under 285 characters, referencing where in the world the venue was and including hashtags for both the brewery and venue, never saying 'I poured' when served at a venue" },
-              instagramCaption: { type: Type.STRING, description: "Full British English first-person Instagram caption referencing where in the world the venue was and including hashtags for both the brewery and venue, never saying 'I poured' when served at a venue" },
-              facebookText: { type: Type.STRING, description: "Natural-language British English first-person Facebook post referencing where in the world the venue was and including hashtags for both the brewery and venue, never saying 'I poured' when served at a venue" }
+              tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in British English and first person" },
+              blueskyText: { type: Type.STRING, description: "Wild, varied British English Bluesky post text strictly under 285 characters, never starting with 'I've just been served', 'I was served', or 'I ordered', referencing where in the world the venue was and including hashtags for both the brewery and venue" },
+              instagramCaption: { type: Type.STRING, description: "Full varied British English Instagram caption with a different opening from Bluesky, referencing where in the world the venue was and including hashtags for both the brewery and venue" },
+              facebookText: { type: Type.STRING, description: "Natural, varied British English Facebook post with a different opening from Bluesky and Instagram, referencing where in the world the venue was and including hashtags for both the brewery and venue" }
             },
             required: ["hookTitle", "tastingSummary", "blueskyText", "instagramCaption", "facebookText"]
           }
@@ -2109,28 +2263,34 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
       }
 
       parsed.blueskyText = ensureRequiredHashtags(
-        sanitizeServedPhrasing(parsed.blueskyText, isServedAtVenue),
+        breakClichéBlueskyOpener(
+          sanitizeServedPhrasing(parsed.blueskyText, isServedAtVenue, recentBlueskyTexts),
+          recentBlueskyTexts,
+          Boolean(activePersonality)
+        ),
         requiredTags,
         300
       );
       parsed.instagramCaption = ensureRequiredHashtags(
-        sanitizeServedPhrasing(parsed.instagramCaption, isServedAtVenue),
+        sanitizeServedPhrasing(parsed.instagramCaption, isServedAtVenue, recentBlueskyTexts),
         requiredTags
       );
       parsed.facebookText = ensureRequiredHashtags(
-        sanitizeServedPhrasing(parsed.facebookText, isServedAtVenue),
+        sanitizeServedPhrasing(parsed.facebookText, isServedAtVenue, recentBlueskyTexts),
         requiredTags
       );
       if (parsed.tastingSummary) {
-        parsed.tastingSummary = sanitizeServedPhrasing(parsed.tastingSummary, isServedAtVenue);
+        parsed.tastingSummary = sanitizeServedPhrasing(parsed.tastingSummary, isServedAtVenue, recentBlueskyTexts);
       }
 
       addLog(
         'success',
         'AI Copy Generator',
-        `Generated ${tone.label.toLowerCase()} social copy${activePersonality ? ` as ${personalityDisplay}` : ''} for '${checkin.beerName}'`,
+        `Generated ${tone.label.toLowerCase()} social copy (${chosenAngle.label})${activePersonality ? ` as ${personalityDisplay}` : ''} for '${checkin.beerName}'`,
         {
           tone: tone.id,
+          creativeAngle: chosenAngle.id,
+          creativeAngleLabel: chosenAngle.label,
           personality: activePersonality?.id || 'none',
           personalityLabel: personalityDisplay,
           blueskyChars: parsed.blueskyText.length,
@@ -2146,6 +2306,8 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         ...parsed,
         tone: tone.id,
         toneLabel: tone.label,
+        creativeAngle: chosenAngle.id,
+        creativeAngleLabel: chosenAngle.label,
         personality: activePersonality ? activePersonality.id : 'none',
         personalityLabel: personalityDisplay,
         customToneNotes: customNotes
@@ -3978,9 +4140,864 @@ async function executeAgentLoop(
   }
 }
 
+// ---------------- BLUESKY COMMUNITY DISCOVERY & ADAPTIVE HASHTAGS ---------------- //
+
+const STARTER_DISCOVER_HASHTAGS: { tag: string; notes: string }[] = [
+  { tag: 'beer', notes: 'Core beer starter hashtag' },
+  { tag: 'craftbeer', notes: 'Core craft beer starter hashtag' },
+  { tag: 'ipa', notes: 'Core IPA starter hashtag' },
+  { tag: 'beersky', notes: 'Bluesky beer community tag' },
+  { tag: 'untappd', notes: 'Direct Untappd check-in shares' },
+  { tag: 'nowdrinking', notes: 'Live pour and check-in posts' },
+  { tag: 'realale', notes: 'UK cask and real ale posts' },
+  { tag: 'caskale', notes: 'British pub cask check-ins' },
+  { tag: 'stout', notes: 'Dark beer and stout check-ins' },
+  { tag: 'paleale', notes: 'Pale ale tasting posts' }
+];
+
+const DISCOVER_TAG_STOPWORDS = new Set([
+  'follow', 'followback', 'f4f', 'like', 'likes', 'retweet', 'repost', 'share',
+  'art', 'photo', 'photography', 'pic', 'pics', 'picture', 'image', 'video',
+  'music', 'news', 'politics', 'trump', 'biden', 'ukpolitics', 'sports', 'football',
+  'soccer', 'nfl', 'nba', 'nhl', 'mlb', 'gaming', 'cat', 'cats', 'dog', 'dogs',
+  'love', 'life', 'happy', 'weekend', 'friday', 'saturday', 'sunday', 'monday',
+  'tuesday', 'wednesday', 'thursday', 'today', 'tonight', 'night', 'morning',
+  'food', 'foodie', 'dinner', 'lunch', 'drinks', 'drink', 'drinking', 'alcohol',
+  'booze', 'party', 'fun', 'summer', 'winter', 'autumn', 'spring', 'weather',
+  'promo', 'ad', 'ads', 'sponsored', 'sale', 'discount', 'giveaway', 'contest',
+  'crypto', 'nft', 'ai', 'tech', 'jobs', 'hiring', 'podcast', 'blog', 'youtube',
+  'bluesky', 'bsky', 'social', 'viral', 'trending', 'fyp', 'foryou', 'explore'
+]);
+
+const DISCOVER_SPAM_REGEX = /\b(giveaway|sweepstake|win free|promo code|discount code|use code|shop now|buy now|order online|link in bio|dm for promo|nft|crypto|airdrop|we're hiring|job opening|podcast episode|subscribe now|wholesale)\b/i;
+const DISCOVER_CHECKIN_CUE_REGEX = /\b(drinking|pouring|poured|sipping|tasting|trying|enjoying|having a|cracking open|pint of|half pint|can of|bottle of|on tap|on cask|handpull|draught|draft|taproom|brewpub|pub|bar|untappd|abv|ibu|hops?|hoppy|hazy|neipa|ddh|dip[ae]|ipa|pale ale|stout|porter|lager|pilsner|saison|sour|gose|lambic|belgian|bitter|best bitter|amber ale|esb|cask|keg|foam|head|aroma|finish|palate|rating|rated|\d\.\d{1,2}\s*\/\s*5)\b/i;
+
+function normalizeDiscoverTag(raw: unknown): string {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^#+/, '')
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 40);
+}
+
+function getDefaultDiscoverState() {
+  const nowIso = new Date().toISOString();
+  return {
+    settings: {
+      enabled: true,
+      intervalMinutes: 60,
+      lookbackHours: 48,
+      maxDraftsPerScan: 3,
+      autoResearchTopMatches: true,
+      defaultPersonality: 'none',
+      lastScannedAt: null as string | null,
+      nextScanAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      lastError: null as string | null
+    },
+    hashtags: STARTER_DISCOVER_HASHTAGS.map((item) => ({
+      tag: item.tag,
+      source: 'starter' as 'starter' | 'learned' | 'manual',
+      addedAt: nowIso,
+      enabled: true,
+      seenCount: 0,
+      hitCount: 0,
+      approvedCount: 0,
+      lastSeenAt: null as string | null,
+      lastScannedAt: null as string | null,
+      notes: item.notes
+    })),
+    suggestedHashtags: [] as any[],
+    posts: [] as any[]
+  };
+}
+
+function getBlueskyDiscoverState() {
+  const fallback = getDefaultDiscoverState();
+  if (!fs.existsSync(BLUESKY_DISCOVER_FILE)) {
+    fs.writeFileSync(BLUESKY_DISCOVER_FILE, JSON.stringify(fallback, null, 2), 'utf-8');
+    return fallback;
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(BLUESKY_DISCOVER_FILE, 'utf-8'));
+    const existingTags = Array.isArray(parsed.hashtags) ? parsed.hashtags : [];
+    const seen = new Set(existingTags.map((h: any) => normalizeDiscoverTag(h.tag)));
+    const mergedTags = [...existingTags];
+    for (const starter of STARTER_DISCOVER_HASHTAGS) {
+      if (!seen.has(starter.tag)) {
+        mergedTags.push({
+          tag: starter.tag,
+          source: 'starter',
+          addedAt: new Date().toISOString(),
+          enabled: true,
+          seenCount: 0,
+          hitCount: 0,
+          approvedCount: 0,
+          lastSeenAt: null,
+          lastScannedAt: null,
+          notes: starter.notes
+        });
+        seen.add(starter.tag);
+      }
+    }
+
+    const intervalRaw = Number(parsed.settings?.intervalMinutes);
+    const lookbackRaw = Number(parsed.settings?.lookbackHours);
+    const maxDraftsRaw = Number(parsed.settings?.maxDraftsPerScan);
+
+    return {
+      settings: {
+        enabled: parsed.settings?.enabled ?? true,
+        intervalMinutes: Number.isFinite(intervalRaw) ? Math.min(1440, Math.max(15, Math.round(intervalRaw))) : 60,
+        lookbackHours: Number.isFinite(lookbackRaw) ? Math.min(168, Math.max(1, Math.round(lookbackRaw))) : 48,
+        maxDraftsPerScan: Number.isFinite(maxDraftsRaw) ? Math.min(10, Math.max(1, Math.round(maxDraftsRaw))) : 3,
+        autoResearchTopMatches: parsed.settings?.autoResearchTopMatches ?? true,
+        defaultPersonality: typeof parsed.settings?.defaultPersonality === 'string' && parsed.settings.defaultPersonality.trim()
+          ? parsed.settings.defaultPersonality.trim()
+          : 'none',
+        lastScannedAt: parsed.settings?.lastScannedAt ?? null,
+        nextScanAt: parsed.settings?.nextScanAt ?? null,
+        lastError: parsed.settings?.lastError ?? null
+      },
+      hashtags: mergedTags,
+      suggestedHashtags: Array.isArray(parsed.suggestedHashtags) ? parsed.suggestedHashtags : [],
+      posts: Array.isArray(parsed.posts) ? parsed.posts : []
+    };
+  } catch (err) {
+    console.error('Error reading bluesky_discover.json:', err);
+    return fallback;
+  }
+}
+
+function saveBlueskyDiscoverState(state: any) {
+  const trimmed = {
+    settings: state.settings,
+    hashtags: Array.isArray(state.hashtags) ? state.hashtags.slice(0, 60) : [],
+    suggestedHashtags: Array.isArray(state.suggestedHashtags) ? state.suggestedHashtags.slice(0, 120) : [],
+    posts: Array.isArray(state.posts) ? state.posts.slice(0, 250) : []
+  };
+  fs.writeFileSync(BLUESKY_DISCOVER_FILE, JSON.stringify(trimmed, null, 2), 'utf-8');
+}
+
+function extractHashtagsFromBlueskyPost(post: any): string[] {
+  const found = new Set<string>();
+  const text = String(post?.record?.text || '');
+  const facets = Array.isArray(post?.record?.facets) ? post.record.facets : [];
+  for (const facet of facets) {
+    const features = Array.isArray(facet?.features) ? facet.features : [];
+    for (const f of features) {
+      if (f?.$type === 'app.bsky.richtext.facet#tag' && f?.tag) {
+        const clean = normalizeDiscoverTag(f.tag);
+        if (clean && clean.length >= 2) found.add(clean);
+      }
+    }
+  }
+  const regex = /(?:^|[\s(\[{.,!?])#([a-zA-Z0-9_]{2,40})/g;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    const clean = normalizeDiscoverTag(m[1]);
+    if (clean && clean.length >= 2) found.add(clean);
+  }
+  return Array.from(found);
+}
+
+function extractExternalUrlFromBlueskyPost(post: any): string | null {
+  const embedUri = post?.embed?.external?.uri || post?.record?.embed?.external?.uri;
+  if (embedUri && typeof embedUri === 'string') {
+    const safe = sanitizeHttpUrl(embedUri);
+    if (safe) return safe;
+  }
+  const facets = Array.isArray(post?.record?.facets) ? post.record.facets : [];
+  for (const facet of facets) {
+    const features = Array.isArray(facet?.features) ? facet.features : [];
+    for (const f of features) {
+      if (f?.$type === 'app.bsky.richtext.facet#link' && f?.uri) {
+        const safe = sanitizeHttpUrl(f.uri);
+        if (safe) return safe;
+      }
+    }
+  }
+  const text = String(post?.record?.text || '');
+  const urlMatch = text.match(/https?:\/\/[^\s)]+/i);
+  if (urlMatch) {
+    const safe = sanitizeHttpUrl(urlMatch[0]);
+    if (safe) return safe;
+  }
+  return null;
+}
+
+function extractImageFromBlueskyPost(post: any): { photoUrl: string | null; altText: string | null } {
+  const images =
+    post?.embed?.images ||
+    post?.embed?.media?.images ||
+    [];
+  if (Array.isArray(images) && images.length > 0) {
+    const first = images[0];
+    const url = sanitizeHttpUrl(first?.thumb || first?.fullsize || '');
+    const alt = typeof first?.alt === 'string' && first.alt.trim() ? first.alt.trim() : null;
+    return { photoUrl: url || null, altText: alt };
+  }
+  const recImages = post?.record?.embed?.images || post?.record?.embed?.media?.images || [];
+  if (Array.isArray(recImages) && recImages.length > 0) {
+    const alt = typeof recImages[0]?.alt === 'string' && recImages[0].alt.trim() ? recImages[0].alt.trim() : null;
+    return { photoUrl: null, altText: alt };
+  }
+  return { photoUrl: null, altText: null };
+}
+
+function extractInteractionCitations(interaction: any): { title: string; uri: string }[] {
+  const byUrl = new Map<string, { title: string; uri: string }>();
+  for (const step of interaction?.steps ?? []) {
+    if (step?.type === 'model_output') {
+      for (const block of step?.content ?? []) {
+        if (block?.type === 'text') {
+          for (const ann of block?.annotations ?? []) {
+            if (ann?.type === 'url_citation' && ann?.url) {
+              const safe = sanitizeHttpUrl(ann.url);
+              if (safe && !byUrl.has(safe)) {
+                let title = typeof ann.title === 'string' && ann.title.trim() ? ann.title.trim() : '';
+                if (!title) {
+                  try {
+                    title = new URL(safe).hostname.replace(/^www\./, '');
+                  } catch {
+                    title = 'Web source';
+                  }
+                }
+                byUrl.set(safe, { title, uri: safe });
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return Array.from(byUrl.values()).slice(0, 5);
+}
+
+function safeParseJsonText<T>(raw: string | undefined, fallback: T): T {
+  const text = String(raw || '').trim();
+  if (!text) return fallback;
+  const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+async function classifyAndExtractBeerPosts(
+  candidates: any[],
+  existingActiveTags: Set<string>
+): Promise<{
+  assessments: Record<string, {
+    isBeerCheckin: boolean;
+    reason: string;
+    beerName?: string | null;
+    brewery?: string | null;
+    style?: string | null;
+    venue?: string | null;
+    score: number;
+  }>;
+  recommendedTags: string[];
+}> {
+  const assessments: Record<string, any> = {};
+  const recommendedTags = new Set<string>();
+
+  if (candidates.length === 0) {
+    return { assessments, recommendedTags: [] };
+  }
+
+  // Build compact batch for Gemini Interactions API
+  const payload = candidates.slice(0, 20).map((c, idx) => ({
+    idx,
+    author: c.authorHandle,
+    text: String(c.text || '').slice(0, 400),
+    altText: c.altText ? String(c.altText).slice(0, 180) : null,
+    externalUrl: c.externalUrl || null,
+    tags: c.postTags || [],
+    hasPhoto: Boolean(c.hasPhoto)
+  }));
+
+  const candidateTagsPool = Array.from(
+    new Set(
+      candidates
+        .flatMap((c) => c.postTags || [])
+        .map((t) => normalizeDiscoverTag(t))
+        .filter((t) => t && t.length >= 2 && !DISCOVER_TAG_STOPWORDS.has(t) && !existingActiveTags.has(t))
+    )
+  ).slice(0, 60);
+
+  if (process.env.GEMINI_API_KEY) {
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction: [
+          'You evaluate social media posts on Bluesky to find genuine personal beer check-ins (someone actually drinking, pouring, tasting, rating, reviewing, or visiting a pub/taproom for a beer).',
+          'Reject pure adverts, giveaways, press releases, brewery job ads, memes with no specific beer, wine/coffee/spirits-only posts, and political/unrelated chatter.',
+          'Also pick genuinely useful beer-community or beer-check-in hashtags from the candidate list (never generic tags like #weekend or #photo).',
+          'Use concise British English for reasons.'
+        ].join(' '),
+        input: JSON.stringify({ posts: payload, candidateNewHashtags: candidateTagsPool }),
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              items: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    idx: { type: 'integer' },
+                    isBeerCheckin: { type: 'boolean' },
+                    score: { type: 'integer' },
+                    reason: { type: 'string' },
+                    beerName: { type: 'string' },
+                    brewery: { type: 'string' },
+                    style: { type: 'string' },
+                    venue: { type: 'string' }
+                  },
+                  required: ['idx', 'isBeerCheckin', 'score', 'reason']
+                }
+              },
+              recommendedNewTags: {
+                type: 'array',
+                items: { type: 'string' }
+              }
+            },
+            required: ['items', 'recommendedNewTags']
+          }
+        }
+      });
+
+      const parsed = safeParseJsonText<{
+        items?: any[];
+        recommendedNewTags?: string[];
+      }>(interaction.output_text, {});
+
+      for (const item of parsed.items || []) {
+        const candidate = candidates[item.idx];
+        if (!candidate) continue;
+        assessments[candidate.uri] = {
+          isBeerCheckin: Boolean(item.isBeerCheckin),
+          score: Number(item.score) || 0,
+          reason: String(item.reason || '').trim(),
+          beerName: typeof item.beerName === 'string' && item.beerName.trim() ? item.beerName.trim() : null,
+          brewery: typeof item.brewery === 'string' && item.brewery.trim() ? item.brewery.trim() : null,
+          style: typeof item.style === 'string' && item.style.trim() ? item.style.trim() : null,
+          venue: typeof item.venue === 'string' && item.venue.trim() ? item.venue.trim() : null
+        };
+      }
+
+      const poolSet = new Set(candidateTagsPool);
+      for (const rawTag of parsed.recommendedNewTags || []) {
+        const clean = normalizeDiscoverTag(rawTag);
+        if (clean && poolSet.has(clean) && !DISCOVER_TAG_STOPWORDS.has(clean) && !existingActiveTags.has(clean)) {
+          recommendedTags.add(clean);
+        }
+      }
+    } catch (err: any) {
+      console.warn('[Hoplogger] Gemini discovery classification fallback:', err?.message);
+    }
+  }
+
+  // Fallback heuristics for any unclassified posts
+  for (const c of candidates) {
+    if (!assessments[c.uri]) {
+      const combined = `${c.text || ''} ${c.altText || ''} ${c.externalUrl || ''}`;
+      const isUntappd = /untappd\.com/i.test(combined);
+      const hasCue = DISCOVER_CHECKIN_CUE_REGEX.test(combined);
+      const isSpam = DISCOVER_SPAM_REGEX.test(combined);
+      const likely = !isSpam && (isUntappd || (hasCue && (c.hasPhoto || c.matchedTags.length > 0)));
+      assessments[c.uri] = {
+        isBeerCheckin: likely,
+        score: isUntappd ? 85 : likely ? 65 : 25,
+        reason: isUntappd
+          ? 'Contains an Untappd check-in link.'
+          : likely
+          ? 'Mentions drinking or tasting beer with relevant tags.'
+          : 'Did not show strong personal beer check-in cues.',
+        beerName: null,
+        brewery: null,
+        style: null,
+        venue: null
+      };
+    }
+  }
+
+  return { assessments, recommendedTags: Array.from(recommendedTags) };
+}
+
+async function researchDiscoveredBeer(post: any) {
+  const queryParts = [
+    post.beerName ? `"${post.beerName}"` : '',
+    post.brewery ? `"${post.brewery}"` : '',
+    post.style || '',
+    post.venue ? `venue "${post.venue}"` : ''
+  ].filter(Boolean);
+
+  const fallbackBeerLabel = post.beerName || (post.style ? `${post.style}` : 'Featured beer');
+  const subjectDescription = queryParts.length > 0
+    ? queryParts.join(' ')
+    : `${String(post.text || '').slice(0, 220)}${post.altText ? ` (Photo alt: ${String(post.altText).slice(0, 120)})` : ''}`;
+
+  let researchProse = '';
+  let sources: { title: string; uri: string }[] = [];
+
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('Gemini API key is not configured on the server.');
+  }
+
+  // Single Google Search grounded Interactions call with low thinking for speed & quota efficiency
+  const searchInteraction = await ai.interactions.create({
+    model: 'gemini-helium',
+    store: false,
+    tools: [{ type: 'google_search' }],
+    generation_config: { thinking_level: 'low' },
+    system_instruction: 'You research beers for a British craft beer enthusiast. Return ONLY a raw JSON object (no markdown fences) with keys: beerName, brewery, style, abv, ibu, venue, venueLocation, hopProfile, beerNotes, breweryNotes, venueNotes. Write notes concisely in British English. Leave unknown fields as empty strings; do not invent facts.',
+    input: [
+      `Post text: "${String(post.text || '').slice(0, 450)}"`,
+      post.altText ? `Image description: "${String(post.altText).slice(0, 200)}"` : '',
+      post.externalUrl ? `Linked URL: ${post.externalUrl}` : '',
+      `Focus terms: ${subjectDescription}`,
+      'Search for verified details on the beer, brewery location, ABV/IBU, hop profile or tasting notes, and venue if mentioned.'
+    ].filter(Boolean).join('\n')
+  });
+
+  researchProse = String(searchInteraction.output_text || '').trim();
+  sources = extractInteractionCitations(searchInteraction);
+
+  const parsed = safeParseJsonText<Record<string, string>>(researchProse, {});
+
+  return {
+    beerName: parsed.beerName?.trim() || post.beerName || fallbackBeerLabel,
+    brewery: parsed.brewery?.trim() || post.brewery || '',
+    style: parsed.style?.trim() || post.style || null,
+    abv: parsed.abv?.trim() || null,
+    ibu: parsed.ibu?.trim() || null,
+    venue: parsed.venue?.trim() || post.venue || null,
+    venueLocation: parsed.venueLocation?.trim() || null,
+    hopProfile: parsed.hopProfile?.trim() || null,
+    beerNotes: parsed.beerNotes?.trim() || (researchProse && !researchProse.startsWith('{') ? researchProse.slice(0, 320) : null),
+    breweryNotes: parsed.breweryNotes?.trim() || null,
+    venueNotes: parsed.venueNotes?.trim() || null,
+    sources,
+    fetchedAt: new Date().toISOString()
+  };
+}
+
+async function generateDiscoverReplyDraft(
+  post: any,
+  research: any,
+  personalityOverride?: string
+): Promise<{ text: string; personality: string; personalityLabel: string }> {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('Gemini API key is not configured on the server.');
+  }
+
+  const state = getBlueskyDiscoverState();
+  const rawPersonalityId = personalityOverride !== undefined
+    ? personalityOverride
+    : (post.personality || state.settings.defaultPersonality || 'none');
+  const activePersonality = resolvePersonality(rawPersonalityId);
+
+  const systemParts = [
+    'You write warm, informed, engaging Bluesky replies on behalf of Hoplogger to other people posting beer check-ins.',
+    'Write in natural British English (flavour, favourite, pub, pint, cheers, cracking, etc.).',
+    'Hard rules: Strictly 1 to 2 short sentences and MAXIMUM 260 characters total so it always fits comfortably inside Bluesky\'s 300-character limit.',
+    'Reference something specific from their post AND an accurate detail from the beer research (such as hop profile, style characteristic, brewery, or venue) so it sounds genuinely informed.',
+    'Do NOT be sycophantic, robotic, salesy, or mention AI/researching. Do NOT add hashtags unless completely natural (prefer 0 hashtags). Do NOT invent facts not present in the post or research notes. Plain text only, no surrounding quotation marks.'
+  ];
+
+  if (activePersonality) {
+    systemParts.push(
+      `Adopt the writing voice and comedic tone of "${activePersonality.name}" while staying friendly, relevant to the beer check-in, and concise:`,
+      activePersonality.systemInstruction
+    );
+  }
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    store: false,
+    system_instruction: systemParts.join('\n'),
+    input: JSON.stringify({
+      authorHandle: `@${post.authorHandle}`,
+      authorDisplayName: post.authorDisplayName || post.authorHandle,
+      theirPost: String(post.text || '').slice(0, 450),
+      imageAltText: post.altText ? String(post.altText).slice(0, 180) : null,
+      beerResearch: research || {
+        beerName: post.beerName,
+        brewery: post.brewery,
+        style: post.style,
+        venue: post.venue
+      }
+    })
+  });
+
+  let replyText = String(interaction.output_text || '')
+    .trim()
+    .replace(/^["'“”]+|["'“”]+$/g, '')
+    .replace(/\s+/g, ' ');
+
+  if (!replyText) {
+    throw new Error('Could not generate a reply draft for this post.');
+  }
+
+  if (replyText.length > 295) {
+    replyText = `${replyText.slice(0, 292).replace(/\s+\S*$/, '')}...`;
+  }
+
+  return {
+    text: replyText,
+    personality: activePersonality?.id || 'none',
+    personalityLabel: activePersonality?.name || 'None (Standard Voice)'
+  };
+}
+
+let isScanningBlueskyDiscover = false;
+const replyingDiscoverUris = new Set<string>();
+
+async function scanBlueskyDiscover(options?: { source?: 'manual' | 'background'; forceRefreshTags?: string[] }) {
+  if (isScanningBlueskyDiscover) {
+    return { skipped: true, reason: 'already_scanning', message: 'A Bluesky community scan is already running.' };
+  }
+
+  isScanningBlueskyDiscover = true;
+  const source = options?.source || 'manual';
+
+  try {
+    const state = getBlueskyDiscoverState();
+    const session = await createBlueskySession();
+    const lookbackHours = Math.min(168, Math.max(1, Number(state.settings.lookbackHours) || 48));
+    const cutoffMs = Date.now() - lookbackHours * 60 * 60 * 1000;
+    const sinceIso = new Date(cutoffMs).toISOString();
+
+    const activeTags = state.hashtags.filter((h: any) => h.enabled);
+    if (activeTags.length === 0) {
+      throw new Error('No active hashtags configured for Bluesky discovery.');
+    }
+
+    // Rotate up to 12 tags per scan so learned growth stays fast & avoids rate limits
+    const sortedForScan = [...activeTags].sort((a: any, b: any) => {
+      const aTime = a.lastScannedAt ? new Date(a.lastScannedAt).getTime() : 0;
+      const bTime = b.lastScannedAt ? new Date(b.lastScannedAt).getTime() : 0;
+      return aTime - bTime;
+    });
+    const tagsToScan = (options?.forceRefreshTags && options.forceRefreshTags.length > 0)
+      ? options.forceRefreshTags.map((t) => normalizeDiscoverTag(t)).filter(Boolean).slice(0, 12)
+      : sortedForScan.slice(0, 12).map((h: any) => h.tag);
+
+    const existingByUri = new Map<string, any>();
+    for (const p of state.posts) {
+      existingByUri.set(p.uri, p);
+    }
+
+    const candidatesByUri = new Map<string, any>();
+    const scanErrors: string[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const tag of tagsToScan) {
+      try {
+        const params = new URLSearchParams({
+          q: `#${tag}`,
+          sort: 'latest',
+          limit: '20',
+          since: sinceIso
+        });
+        const res = await fetch(`${session.service}/xrpc/app.bsky.feed.searchPosts?${params.toString()}`, {
+          headers: { Authorization: `Bearer ${session.accessJwt}` }
+        });
+
+        const tagRecord = state.hashtags.find((h: any) => h.tag === tag);
+        if (tagRecord) {
+          tagRecord.lastScannedAt = nowIso;
+        }
+
+        if (!res.ok) {
+          scanErrors.push(`#${tag} (HTTP ${res.status})`);
+          continue;
+        }
+
+        const data = await res.json();
+        const rawPosts = Array.isArray(data?.posts) ? data.posts : [];
+
+        for (const post of rawPosts) {
+          const uri = String(post?.uri || '');
+          const cid = String(post?.cid || '');
+          if (!uri || !cid || existingByUri.has(uri)) continue;
+
+          // Skip our own account
+          const authorDid = String(post?.author?.did || '');
+          const authorHandle = String(post?.author?.handle || '');
+          if (authorDid === session.did || authorHandle.toLowerCase() === session.handle.toLowerCase()) {
+            continue;
+          }
+
+          // Skip replies — focus on top-level check-ins
+          if (post?.record?.reply) continue;
+
+          const text = String(post?.record?.text || '').trim();
+          if (!text || text.length < 10) continue;
+
+          // Enforce 48-hour lookback strictly
+          const rawCreated = post?.record?.createdAt || post?.indexedAt;
+          const createdMs = rawCreated ? new Date(rawCreated).getTime() : NaN;
+          if (!Number.isFinite(createdMs) || createdMs < cutoffMs) continue;
+
+          // Prefer English posts so British English replies fit naturally
+          const langs: string[] = Array.isArray(post?.record?.langs) ? post.record.langs : [];
+          if (langs.length > 0 && !langs.some((l) => /^en\b/i.test(String(l)))) continue;
+
+          // Filter obvious spam/commercial promos early
+          if (DISCOVER_SPAM_REGEX.test(text)) continue;
+
+          if (candidatesByUri.has(uri)) {
+            const existing = candidatesByUri.get(uri);
+            if (!existing.matchedTags.includes(tag)) {
+              existing.matchedTags.push(tag);
+            }
+            continue;
+          }
+
+          const { photoUrl, altText } = extractImageFromBlueskyPost(post);
+          const postTags = extractHashtagsFromBlueskyPost(post);
+          const externalUrl = extractExternalUrlFromBlueskyPost(post);
+
+          candidatesByUri.set(uri, {
+            uri,
+            cid,
+            rootPostUri: uri,
+            rootPostCid: cid,
+            postUrl: buildBlueskyPostUrl(uri, authorHandle),
+            authorDid,
+            authorHandle,
+            authorDisplayName: String(post?.author?.displayName || authorHandle).trim(),
+            authorAvatar: sanitizeHttpUrl(post?.author?.avatar || '') || null,
+            text,
+            altText,
+            photoUrl,
+            hasPhoto: Boolean(photoUrl),
+            postedAt: new Date(createdMs).toISOString(),
+            discoveredAt: nowIso,
+            matchedTags: [tag],
+            postTags,
+            externalUrl
+          });
+        }
+      } catch (err: any) {
+        scanErrors.push(`#${tag} (${err?.message || 'error'})`);
+      }
+    }
+
+    // Score heuristically and take top 20 fresh candidates for Gemini classification
+    const allFresh = Array.from(candidatesByUri.values()).map((c) => {
+      const combined = `${c.text} ${c.altText || ''} ${c.externalUrl || ''}`;
+      let score = 0;
+      if (/untappd\.com/i.test(combined)) score += 6;
+      if (DISCOVER_CHECKIN_CUE_REGEX.test(combined)) score += 4;
+      if (c.hasPhoto) score += 2;
+      if (c.matchedTags.length > 1) score += 1;
+      if (c.postTags.some((t: string) => ['untappd', 'nowdrinking', 'beersky', 'craftbeer', 'realale', 'caskale'].includes(t))) {
+        score += 2;
+      }
+      return { ...c, _heuristicScore: score };
+    });
+
+    allFresh.sort((a, b) => (b._heuristicScore - a._heuristicScore) || (new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime()));
+    const shortlist = allFresh.slice(0, 20);
+
+    const existingActiveTagSet = new Set<string>(state.hashtags.map((h: any) => normalizeDiscoverTag(h.tag)));
+    const { assessments, recommendedTags } = await classifyAndExtractBeerPosts(shortlist, existingActiveTagSet);
+
+    const acceptedNewPosts: any[] = [];
+    for (const c of shortlist) {
+      const a = assessments[c.uri];
+      if (!a || !a.isBeerCheckin) continue;
+      const { _heuristicScore, ...cleanPost } = c;
+      acceptedNewPosts.push({
+        ...cleanPost,
+        isLikelyCheckin: true,
+        checkinReason: a.reason,
+        beerName: a.beerName || null,
+        brewery: a.brewery || null,
+        style: a.style || null,
+        venue: a.venue || null,
+        research: null,
+        status: 'new',
+        _aiScore: a.score || 50
+      });
+
+      // Update hit counts on matched hashtags
+      for (const mt of cleanPost.matchedTags) {
+        const tagRec = state.hashtags.find((h: any) => h.tag === mt);
+        if (tagRec) {
+          tagRec.hitCount = (tagRec.hitCount || 0) + 1;
+          tagRec.lastSeenAt = nowIso;
+        }
+      }
+    }
+
+    // Adaptive hashtag learning from confirmed genuine beer check-ins
+    const newlyLearnedTags: string[] = [];
+    const suggestedMap = new Map<string, any>();
+    for (const s of state.suggestedHashtags) {
+      suggestedMap.set(normalizeDiscoverTag(s.tag), s);
+    }
+    const aiRecommendedSet = new Set(recommendedTags);
+
+    for (const p of acceptedNewPosts) {
+      for (const rawTag of p.postTags || []) {
+        const tag = normalizeDiscoverTag(rawTag);
+        if (!tag || tag.length < 2 || DISCOVER_TAG_STOPWORDS.has(tag)) continue;
+
+        const activeRec = state.hashtags.find((h: any) => h.tag === tag);
+        if (activeRec) {
+          activeRec.seenCount = (activeRec.seenCount || 0) + 1;
+          activeRec.lastSeenAt = nowIso;
+          continue;
+        }
+
+        const existingSug = suggestedMap.get(tag);
+        const isAiRec = aiRecommendedSet.has(tag);
+        if (existingSug) {
+          if (existingSug.status === 'dismissed') continue;
+          existingSug.seenCount = (existingSug.seenCount || 0) + 1;
+          existingSug.lastSeenAt = nowIso;
+          if (!existingSug.exampleBeer && p.beerName) existingSug.exampleBeer = p.beerName;
+          if (isAiRec) existingSug.recommendedByAI = true;
+        } else {
+          suggestedMap.set(tag, {
+            tag,
+            seenCount: 1,
+            exampleBeer: p.beerName || undefined,
+            firstSeenAt: nowIso,
+            lastSeenAt: nowIso,
+            status: 'suggested',
+            recommendedByAI: isAiRec
+          });
+        }
+      }
+    }
+
+    // Promote only AI-verified beer-community hashtags automatically (prevents non-beer tags like locations creeping in), up to 36 active tags
+    for (const sug of Array.from(suggestedMap.values())) {
+      if (sug.status !== 'suggested') continue;
+      if (sug.recommendedByAI && state.hashtags.length < 36 && !existingActiveTagSet.has(sug.tag)) {
+        sug.status = 'promoted';
+        state.hashtags.push({
+          tag: sug.tag,
+          source: 'learned',
+          addedAt: nowIso,
+          enabled: true,
+          seenCount: sug.seenCount,
+          hitCount: 0,
+          approvedCount: 0,
+          lastSeenAt: sug.lastSeenAt,
+          lastScannedAt: null,
+          notes: `Learned from beer check-ins${sug.exampleBeer ? ` (e.g. ${sug.exampleBeer})` : ''}`
+        });
+        existingActiveTagSet.add(sug.tag);
+        newlyLearnedTags.push(sug.tag);
+      }
+    }
+
+    // Sort accepted posts by AI score & recency, then auto-research & draft top matches (never auto-posting!)
+    acceptedNewPosts.sort((a, b) => (b._aiScore - a._aiScore) || (new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime()));
+    const maxDrafts = state.settings.autoResearchTopMatches
+      ? Math.min(state.settings.maxDraftsPerScan || 3, 5)
+      : 0;
+
+    let draftedCount = 0;
+    let quotaHit = false;
+    const cleanedAccepted: any[] = [];
+    for (let i = 0; i < acceptedNewPosts.length; i++) {
+      const { _aiScore, ...postObj } = acceptedNewPosts[i];
+      if (i < maxDrafts && !quotaHit) {
+        try {
+          const research = await researchDiscoveredBeer(postObj);
+          const draft = await generateDiscoverReplyDraft(postObj, research, state.settings.defaultPersonality);
+          postObj.research = research;
+          postObj.beerName = research.beerName || postObj.beerName;
+          postObj.brewery = research.brewery || postObj.brewery;
+          postObj.style = research.style || postObj.style;
+          postObj.venue = research.venue || postObj.venue;
+          postObj.draftReplyText = draft.text;
+          postObj.personality = draft.personality;
+          postObj.personalityLabel = draft.personalityLabel;
+          postObj.status = 'draft';
+          draftedCount++;
+        } catch (err: any) {
+          console.warn(`[Hoplogger] Discover research/draft skipped for ${postObj.uri}:`, err?.message);
+          if (/429|quota|RESOURCE_EXHAUSTED/i.test(String(err?.message || ''))) {
+            quotaHit = true;
+            scanErrors.push('Gemini quota/rate limit reached during auto-drafting — use Research & Draft individually in the Review Box.');
+          }
+          postObj.status = 'new';
+        }
+      }
+      cleanedAccepted.push(postObj);
+    }
+
+    state.posts = [...cleanedAccepted, ...state.posts].slice(0, 250);
+    state.suggestedHashtags = Array.from(suggestedMap.values())
+      .sort((a, b) => (b.seenCount - a.seenCount) || (new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime()))
+      .slice(0, 120);
+
+    state.settings.lastScannedAt = nowIso;
+    state.settings.nextScanAt = state.settings.enabled
+      ? new Date(Date.now() + state.settings.intervalMinutes * 60 * 1000).toISOString()
+      : null;
+    state.settings.lastError = scanErrors.length > 0 && cleanedAccepted.length === 0
+      ? `Partial scan warnings: ${scanErrors.slice(0, 3).join(', ')}`
+      : null;
+
+    saveBlueskyDiscoverState(state);
+
+    addLog(
+      cleanedAccepted.length > 0 ? 'success' : 'info',
+      'Bluesky Discover',
+      `Scanned ${tagsToScan.length} hashtag(s) over the past ${lookbackHours}h (${source}): found ${cleanedAccepted.length} beer check-in(s), drafted ${draftedCount} reply box item(s)${newlyLearnedTags.length > 0 ? `, learned ${newlyLearnedTags.length} new tag(s): #${newlyLearnedTags.join(', #')}` : ''}.`,
+      {
+        scannedTags: tagsToScan,
+        rawCandidates: allFresh.length,
+        discoveredCount: cleanedAccepted.length,
+        draftedCount,
+        newlyLearnedTags,
+        scanErrors
+      }
+    );
+
+    return {
+      success: true,
+      scannedTags: tagsToScan,
+      rawCandidates: allFresh.length,
+      discoveredCount: cleanedAccepted.length,
+      draftedCount,
+      newlyLearnedTags,
+      scanErrors,
+      state
+    };
+  } catch (err: any) {
+    const state = getBlueskyDiscoverState();
+    state.settings.lastError = err.message || 'Bluesky community scan failed.';
+    state.settings.lastScannedAt = new Date().toISOString();
+    state.settings.nextScanAt = state.settings.enabled
+      ? new Date(Date.now() + state.settings.intervalMinutes * 60 * 1000).toISOString()
+      : null;
+    saveBlueskyDiscoverState(state);
+    addLog('error', 'Bluesky Discover', `Community scan failed: ${err.message}`);
+    throw err;
+  } finally {
+    isScanningBlueskyDiscover = false;
+  }
+}
+
 // Background Polling Engine
 let pollingTimer: NodeJS.Timeout | null = null;
 let blueskyCommentTimer: NodeJS.Timeout | null = null;
+let blueskyDiscoverTimer: NodeJS.Timeout | null = null;
 
 function setupPolling() {
   if (pollingTimer) {
@@ -4035,13 +5052,43 @@ function setupBlueskyCommentMonitor() {
   }
 }
 
-// Initialize background polling, Bluesky comment monitoring, personalities & posted tracker sync on boot
+function setupBlueskyDiscoverScheduler() {
+  if (blueskyDiscoverTimer) {
+    clearInterval(blueskyDiscoverTimer);
+    blueskyDiscoverTimer = null;
+  }
+
+  const state = getBlueskyDiscoverState();
+  const creds = getCredentials();
+  if (state.settings.enabled && creds.bluesky?.enabled !== false && creds.bluesky?.password) {
+    const minutes = Math.min(1440, Math.max(15, state.settings.intervalMinutes || 60));
+    const ms = minutes * 60 * 1000;
+    state.settings.nextScanAt = new Date(Date.now() + ms).toISOString();
+    saveBlueskyDiscoverState(state);
+    console.log(`[Hoplogger] Bluesky community discovery active: scanning every ${minutes}m (past ${state.settings.lookbackHours}h)`);
+
+    blueskyDiscoverTimer = setInterval(async () => {
+      try {
+        await scanBlueskyDiscover({ source: 'background' });
+      } catch (err: any) {
+        console.error('[Hoplogger] Bluesky discovery background scan error:', err?.message);
+      }
+    }, ms);
+  } else {
+    state.settings.nextScanAt = null;
+    saveBlueskyDiscoverState(state);
+    console.log('[Hoplogger] Bluesky community discovery paused');
+  }
+}
+
+// Initialize background polling, Bluesky comment monitoring, community discovery, personalities & posted tracker sync on boot
 syncPostedCheckinsWithArchive();
 syncPostedCheckinsWithLiveBluesky([], true).catch((err) => {
   console.warn('[Hoplogger] Boot Bluesky sync skipped:', err?.message);
 });
 setupPolling();
 setupBlueskyCommentMonitor();
+setupBlueskyDiscoverScheduler();
 getPersonalities();
 
 // ---------------- REST API ENDPOINTS ---------------- //
@@ -5304,6 +6351,293 @@ app.patch('/api/preferences/bluesky-monitor', (req: Request, res: Response) => {
         lastCommentsCheckedAt: creds.bluesky.lastCommentsCheckedAt ?? null
       }
     });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ---------------- BLUESKY COMMUNITY DISCOVERY ENDPOINTS ---------------- //
+
+// GET /api/bluesky/discover — Retrieve discovery settings, hashtags, suggestions & review queue
+app.get('/api/bluesky/discover', (_req: Request, res: Response) => {
+  const state = getBlueskyDiscoverState();
+  res.json({ success: true, ...state });
+});
+
+// POST /api/bluesky/discover/scan — Manually trigger a scan over the past 48h (configurable)
+app.post('/api/bluesky/discover/scan', async (req: Request, res: Response) => {
+  try {
+    const forceRefreshTags = Array.isArray(req.body?.tags) ? req.body.tags : undefined;
+    const result = await scanBlueskyDiscover({ source: 'manual', forceRefreshTags });
+    if ((result as any).skipped) {
+      return res.status(409).json({ success: false, ...result });
+    }
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PATCH /api/bluesky/discover/settings — Update hourly schedule, lookback window, or defaults
+app.patch('/api/bluesky/discover/settings', (req: Request, res: Response) => {
+  try {
+    const state = getBlueskyDiscoverState();
+    if (typeof req.body?.enabled === 'boolean') {
+      state.settings.enabled = req.body.enabled;
+    }
+    if (req.body?.intervalMinutes !== undefined) {
+      const m = Number(req.body.intervalMinutes);
+      if (Number.isFinite(m)) {
+        state.settings.intervalMinutes = Math.min(1440, Math.max(15, Math.round(m)));
+      }
+    }
+    if (req.body?.lookbackHours !== undefined) {
+      const h = Number(req.body.lookbackHours);
+      if (Number.isFinite(h)) {
+        state.settings.lookbackHours = Math.min(168, Math.max(1, Math.round(h)));
+      }
+    }
+    if (typeof req.body?.autoResearchTopMatches === 'boolean') {
+      state.settings.autoResearchTopMatches = req.body.autoResearchTopMatches;
+    }
+    if (typeof req.body?.defaultPersonality === 'string') {
+      state.settings.defaultPersonality = req.body.defaultPersonality.trim() || 'none';
+    }
+    saveBlueskyDiscoverState(state);
+    setupBlueskyDiscoverScheduler();
+
+    addLog(
+      'info',
+      'Bluesky Discover',
+      `Updated community discovery schedule: ${state.settings.enabled ? `every ${state.settings.intervalMinutes}m` : 'Paused'} (past ${state.settings.lookbackHours}h).`
+    );
+
+    const updated = getBlueskyDiscoverState();
+    res.json({ success: true, settings: updated.settings });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/bluesky/discover/research — Research a specific discovered post & generate an editable reply draft
+app.post('/api/bluesky/discover/research', async (req: Request, res: Response) => {
+  try {
+    const uri = String(req.body?.uri || '').trim();
+    const personalityOverride = typeof req.body?.personality === 'string' ? req.body.personality : undefined;
+    if (!uri || !uri.startsWith('at://')) {
+      return res.status(400).json({ success: false, error: 'Valid Bluesky post URI is required.' });
+    }
+
+    const state = getBlueskyDiscoverState();
+    const idx = state.posts.findIndex((p: any) => p.uri === uri);
+    if (idx === -1) {
+      return res.status(404).json({ success: false, error: 'Discovered post not found.' });
+    }
+
+    const post = state.posts[idx];
+    const shouldForceResearch = Boolean(req.body?.forceResearch) || !post.research;
+    const research = shouldForceResearch ? await researchDiscoveredBeer(post) : post.research;
+    const draft = await generateDiscoverReplyDraft(post, research, personalityOverride);
+
+    state.posts[idx] = {
+      ...post,
+      research,
+      beerName: research.beerName || post.beerName,
+      brewery: research.brewery || post.brewery,
+      style: research.style || post.style,
+      venue: research.venue || post.venue,
+      draftReplyText: draft.text,
+      personality: draft.personality,
+      personalityLabel: draft.personalityLabel,
+      status: post.status === 'replied' ? 'replied' : 'draft',
+      errorMessage: undefined
+    };
+
+    saveBlueskyDiscoverState(state);
+    res.json({ success: true, post: state.posts[idx] });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/bluesky/discover/reply — Explicitly approve and post a reply live to another account's post
+app.post('/api/bluesky/discover/reply', async (req: Request, res: Response) => {
+  const uri = String(req.body?.uri || '').trim();
+  const replyText = String(req.body?.replyText || '').trim();
+
+  if (!uri || !uri.startsWith('at://')) {
+    return res.status(400).json({ success: false, error: 'Valid Bluesky post URI is required.' });
+  }
+  if (!replyText) {
+    return res.status(400).json({ success: false, error: 'Reply text cannot be empty.' });
+  }
+  if (replyText.length > 300) {
+    return res.status(400).json({ success: false, error: `Reply is ${replyText.length} characters (maximum 300).` });
+  }
+  if (replyingDiscoverUris.has(uri)) {
+    return res.status(409).json({ success: false, error: 'A reply to this post is already being sent.' });
+  }
+
+  replyingDiscoverUris.add(uri);
+  try {
+    const state = getBlueskyDiscoverState();
+    const idx = state.posts.findIndex((p: any) => p.uri === uri);
+    if (idx === -1) {
+      return res.status(404).json({ success: false, error: 'Discovered post not found.' });
+    }
+
+    const post = state.posts[idx];
+    if (post.status === 'replied') {
+      return res.status(409).json({
+        success: false,
+        duplicateBlocked: true,
+        error: 'You have already replied to this Bluesky post.'
+      });
+    }
+
+    const result = await publishBlueskyReply(
+      {
+        rootPostUri: post.rootPostUri || post.uri,
+        rootPostCid: post.rootPostCid || post.cid,
+        commentUri: post.uri,
+        commentCid: post.cid,
+        authorHandle: post.authorHandle,
+        beerName: post.beerName
+      },
+      replyText
+    );
+
+    state.posts[idx] = {
+      ...post,
+      status: 'replied',
+      replyText: result.replyText,
+      draftReplyText: result.replyText,
+      replyUri: result.replyUri,
+      replyCid: result.replyCid,
+      replyUrl: result.replyUrl,
+      repliedAt: result.repliedAt,
+      verified: result.verified,
+      errorMessage: undefined
+    };
+
+    // Credit approvedCount to matched hashtags so Hoplogger learns which tags drive real engagement
+    for (const mt of post.matchedTags || []) {
+      const tagRec = state.hashtags.find((h: any) => h.tag === mt);
+      if (tagRec) {
+        tagRec.approvedCount = (tagRec.approvedCount || 0) + 1;
+      }
+    }
+
+    saveBlueskyDiscoverState(state);
+    res.json({ success: true, post: state.posts[idx] });
+  } catch (err: any) {
+    const state = getBlueskyDiscoverState();
+    const idx = state.posts.findIndex((p: any) => p.uri === uri);
+    if (idx !== -1) {
+      state.posts[idx].status = 'failed';
+      state.posts[idx].errorMessage = err.message;
+      saveBlueskyDiscoverState(state);
+    }
+    res.status(500).json({ success: false, error: err.message });
+  } finally {
+    replyingDiscoverUris.delete(uri);
+  }
+});
+
+// PATCH /api/bluesky/discover/post-status — Dismiss or restore a discovered post in the review queue
+app.patch('/api/bluesky/discover/post-status', (req: Request, res: Response) => {
+  try {
+    const uri = String(req.body?.uri || '').trim();
+    const status = String(req.body?.status || '').trim();
+    if (!uri || !['dismissed', 'draft', 'new'].includes(status)) {
+      return res.status(400).json({ success: false, error: 'Valid URI and target status are required.' });
+    }
+    const state = getBlueskyDiscoverState();
+    const idx = state.posts.findIndex((p: any) => p.uri === uri);
+    if (idx === -1) {
+      return res.status(404).json({ success: false, error: 'Discovered post not found.' });
+    }
+    if (state.posts[idx].status === 'replied') {
+      return res.status(409).json({ success: false, error: 'Already-replied posts cannot be changed.' });
+    }
+    state.posts[idx].status = status === 'draft' && !state.posts[idx].draftReplyText ? 'new' : status;
+    saveBlueskyDiscoverState(state);
+    res.json({ success: true, post: state.posts[idx] });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/bluesky/discover/hashtags — Add a custom hashtag or promote a suggested hashtag
+app.post('/api/bluesky/discover/hashtags', (req: Request, res: Response) => {
+  try {
+    const clean = normalizeDiscoverTag(req.body?.tag);
+    if (!clean || clean.length < 2) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid hashtag (at least 2 letters or numbers).' });
+    }
+    const state = getBlueskyDiscoverState();
+    const nowIso = new Date().toISOString();
+    const existing = state.hashtags.find((h: any) => h.tag === clean);
+    if (existing) {
+      existing.enabled = true;
+    } else {
+      state.hashtags.unshift({
+        tag: clean,
+        source: req.body?.source === 'learned' ? 'learned' : 'manual',
+        addedAt: nowIso,
+        enabled: true,
+        seenCount: 0,
+        hitCount: 0,
+        approvedCount: 0,
+        lastSeenAt: null,
+        lastScannedAt: null,
+        notes: req.body?.notes || 'Added manually'
+      });
+    }
+    const sug = state.suggestedHashtags.find((s: any) => normalizeDiscoverTag(s.tag) === clean);
+    if (sug) sug.status = 'promoted';
+
+    saveBlueskyDiscoverState(state);
+    addLog('info', 'Bluesky Discover', `Added hashtag #${clean} to discovery list.`);
+    res.json({ success: true, hashtags: state.hashtags, suggestedHashtags: state.suggestedHashtags });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PATCH /api/bluesky/discover/hashtags/:tag — Toggle enabled or dismiss suggestion
+app.patch('/api/bluesky/discover/hashtags/:tag', (req: Request, res: Response) => {
+  try {
+    const clean = normalizeDiscoverTag(req.params.tag);
+    const state = getBlueskyDiscoverState();
+    if (req.body?.dismissSuggestion) {
+      const sug = state.suggestedHashtags.find((s: any) => normalizeDiscoverTag(s.tag) === clean);
+      if (sug) sug.status = 'dismissed';
+      saveBlueskyDiscoverState(state);
+      return res.json({ success: true, hashtags: state.hashtags, suggestedHashtags: state.suggestedHashtags });
+    }
+    const target = state.hashtags.find((h: any) => h.tag === clean);
+    if (!target) {
+      return res.status(404).json({ success: false, error: 'Hashtag not found.' });
+    }
+    if (typeof req.body?.enabled === 'boolean') {
+      target.enabled = req.body.enabled;
+    }
+    saveBlueskyDiscoverState(state);
+    res.json({ success: true, hashtags: state.hashtags, suggestedHashtags: state.suggestedHashtags });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// DELETE /api/bluesky/discover/hashtags/:tag — Remove a hashtag from the active list
+app.delete('/api/bluesky/discover/hashtags/:tag', (req: Request, res: Response) => {
+  try {
+    const clean = normalizeDiscoverTag(req.params.tag);
+    const state = getBlueskyDiscoverState();
+    state.hashtags = state.hashtags.filter((h: any) => h.tag !== clean);
+    saveBlueskyDiscoverState(state);
+    res.json({ success: true, hashtags: state.hashtags, suggestedHashtags: state.suggestedHashtags });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
