@@ -38,6 +38,8 @@ export default function App() {
     earliestFoundDate: string | null;
     publicFeedCapped: boolean;
     inspectedCount: number;
+    liveCount?: number;
+    archivedFillCount?: number;
   } | null>(null);
   const [scrapeError, setScrapeError] = useState<string | null>(null);
 
@@ -356,11 +358,11 @@ export default function App() {
       const res = await fetch('/api/agent/stage/scrape', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ checkFromDate: activeFrom, scheduleDate: getLocalDateKey() }),
+        body: JSON.stringify({ checkFromDate: activeFrom, scheduleDate: getLocalDateKey(), recentLimit: 5 }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        const list: Checkin[] = data.checkins || [];
+        const list: Checkin[] = (data.checkins || []).slice(0, 5);
         setPulledCheckins(list);
         setPulledWindow(data.window || null);
         setScrapeMeta({
@@ -368,6 +370,8 @@ export default function App() {
           earliestFoundDate: data.earliestFoundDate ?? null,
           publicFeedCapped: Boolean(data.publicFeedCapped),
           inspectedCount: data.inspectedCount ?? 0,
+          liveCount: typeof data.liveCount === 'number' ? data.liveCount : list.length,
+          archivedFillCount: typeof data.archivedFillCount === 'number' ? data.archivedFillCount : 0,
         });
         if (list.length > 0) {
           setSelectedCheckin((prev) => {
@@ -382,8 +386,8 @@ export default function App() {
         if (!silent) {
           showToast(
             list.length > 0
-              ? `Stage 1: Pulled ${list.length} Untappd check-in${list.length === 1 ? '' : 's'} (${data.window?.start} to ${data.window?.end}).`
-              : `Stage 1: No check-ins found between ${data.window?.start} and ${data.window?.end}.`,
+              ? `Pulled the last ${list.length} Untappd check-in${list.length === 1 ? '' : 's'}.`
+              : 'No public Untappd check-ins found.',
             list.length > 0 ? 'success' : 'info'
           );
         }

@@ -1060,14 +1060,17 @@ interface ScrapeUntappdResult {
   eligibleCount: number;
 }
 
-// Untappd Scraper Function - Pulls real live check-ins from scheduleRunDate back to checkFromDate (or 1 day before if unset)
+// Untappd Scraper Function - Pulls real live check-ins (filtered by date window, or latest N check-ins when recentLimit is set)
 async function scrapeUntappdUser(
   username: string,
   scheduleRunDate: Date = new Date(),
-  checkFromDate?: string | null
+  checkFromDate?: string | null,
+  options?: { recentLimit?: number }
 ): Promise<ScrapeUntappdResult> {
   const cleanUsername = username.trim().replace(/^@/, '');
   const profileUrl = `https://untappd.com/user/${encodeURIComponent(cleanUsername)}`;
+  const recentLimit =
+    options?.recentLimit && options.recentLimit > 0 ? Math.floor(options.recentLimit) : 0;
   const windowEnd = formatCalendarDate(scheduleRunDate);
   const normalizedFrom = normalizeCalendarDateString(checkFromDate);
   const windowStart = normalizedFrom
@@ -1076,7 +1079,9 @@ async function scrapeUntappdUser(
         new Date(scheduleRunDate.getFullYear(), scheduleRunDate.getMonth(), scheduleRunDate.getDate() - 1)
       );
   const isCustomRange = !!normalizedFrom;
-  const rangeLabel = isCustomRange
+  const rangeLabel = recentLimit
+    ? `last ${recentLimit} check-ins`
+    : isCustomRange
     ? `selected range ${windowStart} to ${windowEnd}`
     : `${windowEnd} or ${windowStart} (same day or 1 day before)`;
 
@@ -1084,7 +1089,7 @@ async function scrapeUntappdUser(
     'info',
     'Untappd Scraper',
     `Searching @${cleanUsername}'s live Untappd check-ins for ${rangeLabel}...`,
-    { profileUrl, windowStart, windowEnd, isCustomRange }
+    { profileUrl, windowStart, windowEnd, isCustomRange, recentLimit: recentLimit || null }
   );
 
   const controller = new AbortController();
@@ -1145,13 +1150,15 @@ async function scrapeUntappdUser(
     };
   }
 
-  const parsedEntries: {
+  type ScrapedEntry = {
     checkin: any;
     beerHref: string;
     venueHref: string;
     ts: number;
     windowEval: ReturnType<typeof evaluateScheduleDateWindow>;
-  }[] = [];
+  };
+  const allParsedEntries: ScrapedEntry[] = [];
+  const parsedEntries: ScrapedEntry[] = [];
   let latestSeenTs = -Infinity;
   let earliestSeenTs = Infinity;
   let latestFoundDate: string | null = null;
@@ -1217,44 +1224,51 @@ async function scrapeUntappdUser(
       .get()
       .filter(Boolean);
 
+    const entry: ScrapedEntry = {
+      ts: windowEval.parsedDate ? windowEval.parsedDate.getTime() : 0,
+      beerHref,
+      venueHref,
+      windowEval,
+      checkin: {
+        id: checkinId,
+        beerName,
+        brewery,
+        beerUrl: beerHref ? (beerHref.startsWith('http') ? beerHref : `https://untappd.com${beerHref}`) : null,
+        beerDescription: null as string | null,
+        ibu: null as string | null,
+        style: 'Craft Beer',
+        abv: 'N/A',
+        rating,
+        venue,
+        venueLocation: null,
+        venueUrl: venueHref ? (venueHref.startsWith('http') ? venueHref : `https://untappd.com${venueHref}`) : null,
+        comment,
+        photoUrl,
+        checkinDate: windowEval.parsedDate ? windowEval.parsedDate.toISOString() : new Date().toISOString(),
+        userHandle: cleanUsername,
+        userDisplayName,
+        badges,
+        untappdUrl: `https://untappd.com/user/${encodeURIComponent(cleanUsername)}/checkin/${checkinId}`,
+        source: 'live_web'
+      }
+    };
+
+    allParsedEntries.push(entry);
+
     if (windowEval.eligible && windowEval.parsedDate) {
-      parsedEntries.push({
-        ts: windowEval.parsedDate.getTime(),
-        beerHref,
-        venueHref,
-        windowEval,
-        checkin: {
-          id: checkinId,
-          beerName,
-          brewery,
-          beerUrl: beerHref ? (beerHref.startsWith('http') ? beerHref : `https://untappd.com${beerHref}`) : null,
-          beerDescription: null as string | null,
-          ibu: null as string | null,
-          style: 'Craft Beer',
-          abv: 'N/A',
-          rating,
-          venue,
-          venueLocation: null,
-          venueUrl: venueHref ? (venueHref.startsWith('http') ? venueHref : `https://untappd.com${venueHref}`) : null,
-          comment,
-          photoUrl,
-          checkinDate: windowEval.parsedDate.toISOString(),
-          userHandle: cleanUsername,
-          userDisplayName,
-          badges,
-          untappdUrl: `https://untappd.com/user/${encodeURIComponent(cleanUsername)}/checkin/${checkinId}`,
-          source: 'live_web'
-        }
-      });
+      parsedEntries.push(entry);
     }
   });
 
+  allParsedEntries.sort((a, b) => b.ts - a.ts);
   parsedEntries.sort((a, b) => b.ts - a.ts);
 
-  // Enrich matched check-ins with real beer style, ABV, IBU, beer description & venue geographic location
-  if (parsedEntries.length > 0) {
+  const entriesToReturn = recentLimit ? allParsedEntries.slice(0, recentLimit) : parsedEntries;
+
+  // Enrich returned check-ins with real beer style, ABV, IBU, beer description & venue geographic location
+  if (entriesToReturn.length > 0) {
     await Promise.all(
-      parsedEntries.map(async (entry) => {
+      entriesToReturn.map(async (entry) => {
         const [meta, venueLoc] = await Promise.all([
           entry.beerHref ? fetchUntappdBeerMeta(entry.beerHref) : Promise.resolve(null),
           entry.venueHref ? fetchUntappdVenueLocation(entry.venueHref) : Promise.resolve(null)
@@ -1271,7 +1285,7 @@ async function scrapeUntappdUser(
       })
     );
 
-    const picked = parsedEntries[0];
+    const picked = entriesToReturn[0];
     const dayLabel =
       picked.windowEval.matchType === 'same_day'
         ? 'same day'
@@ -1282,32 +1296,36 @@ async function scrapeUntappdUser(
     addLog(
       'success',
       'Untappd Scraper',
-      `Pulled ${parsedEntries.length} live check-in(s) for @${cleanUsername} between ${windowStart} and ${windowEnd}. Latest: '${picked.checkin.beerName}' (${picked.windowEval.checkinDay}, ${dayLabel}).`,
+      recentLimit
+        ? `Pulled the last ${entriesToReturn.length} live check-in(s) for @${cleanUsername}. Latest: '${picked.checkin.beerName}' (${picked.windowEval.checkinDay}, ${dayLabel}).`
+        : `Pulled ${parsedEntries.length} live check-in(s) for @${cleanUsername} between ${windowStart} and ${windowEnd}. Latest: '${picked.checkin.beerName}' (${picked.windowEval.checkinDay}, ${dayLabel}).`,
       {
         beerName: picked.checkin.beerName,
         checkinDate: picked.checkin.checkinDate,
         matchType: picked.windowEval.matchType,
         hasPhoto: !!picked.checkin.photoUrl,
-        inspectedCount: parsedEntries.length
+        inspectedCount: allParsedEntries.length,
+        returnedCount: entriesToReturn.length,
+        recentLimit: recentLimit || null
       }
     );
 
     return {
-      checkin: picked.checkin,
-      checkins: parsedEntries.map((c) => c.checkin),
-      skippedReason: null,
+      checkin: recentLimit ? (parsedEntries[0]?.checkin || picked.checkin) : picked.checkin,
+      checkins: entriesToReturn.map((c) => c.checkin),
+      skippedReason: recentLimit ? null : (parsedEntries.length > 0 ? null : 'outside_date_window'),
       windowStart,
       windowEnd,
       isCustomRange,
       latestFoundDate,
       earliestFoundDate,
       publicFeedCapped,
-      inspectedCount: checkinItems.length,
+      inspectedCount: allParsedEntries.length,
       eligibleCount: parsedEntries.length
     };
   }
 
-  const totalInspected = checkinItems.filter((_, el) => /^\d+$/.test($(el).attr('data-checkin-id') || '')).length;
+  const totalInspected = allParsedEntries.length;
   addLog(
     'warn',
     'Untappd Scraper',
@@ -4134,15 +4152,35 @@ app.post('/api/agent/stage/scrape', async (req: Request, res: Response) => {
     const activeCheckFrom =
       checkFromDate !== undefined ? normalizeCalendarDateString(checkFromDate) : creds.polling?.checkFromDate;
 
-    const scrapeResult = await scrapeUntappdUser(untappdUser, parsedScheduleDate, activeCheckFrom);
+    const rawLimit = Number(req.body?.recentLimit);
+    const recentLimit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(25, Math.floor(rawLimit)) : 5;
+    const scrapeResult = await scrapeUntappdUser(untappdUser, parsedScheduleDate, activeCheckFrom, { recentLimit });
     const postedState = syncPostedCheckinsWithArchive();
     const savedHistory = getCheckins();
 
-    const enrichedList = scrapeResult.checkins.map((item: any) => {
-      const existing = savedHistory.find((h: any) => h.id === item.id);
+    const byId = new Map<string, any>();
+    let archiveUpdated = false;
+    const liveIds = new Set<string>();
+
+    // First keep existing archived Untappd check-ins (preserving drafts, statuses & published posts)
+    for (const h of savedHistory) {
+      if (!h?.id) continue;
+      const id = String(h.id);
+      const isRealUntappd = h.source === 'live_web' || /^\d+$/.test(id);
+      if (isRealUntappd) {
+        byId.set(id, enrichCheckinWithPostedStatus(h, postedState));
+      }
+    }
+
+    // Merge live pulled check-ins, enriching metadata and auto-saving newly seen ones
+    for (const item of scrapeResult.checkins) {
+      const id = String(item.id);
+      liveIds.add(id);
+      const existing = savedHistory.find((h: any) => String(h.id) === id);
       if (existing) {
-        return enrichCheckinWithPostedStatus(
+        const merged = enrichCheckinWithPostedStatus(
           {
+            ...existing,
             ...item,
             tone: existing.tone,
             personality: existing.personality,
@@ -4157,15 +4195,35 @@ app.post('/api/agent/stage/scrape', async (req: Request, res: Response) => {
           },
           postedState
         );
+        byId.set(id, merged);
+      } else {
+        const fresh = enrichCheckinWithPostedStatus(
+          {
+            ...item,
+            status: 'pulled'
+          },
+          postedState
+        );
+        byId.set(id, fresh);
+        savedHistory.push(fresh);
+        archiveUpdated = true;
       }
-      return enrichCheckinWithPostedStatus(
-        {
-          ...item,
-          status: 'pulled'
-        },
-        postedState
+    }
+
+    if (archiveUpdated) {
+      savedHistory.sort(
+        (a: any, b: any) => new Date(b.checkinDate || 0).getTime() - new Date(a.checkinDate || 0).getTime()
       );
-    });
+      saveCheckins(savedHistory);
+    }
+
+    // Sort all real Untappd check-ins newest first and return the latest `recentLimit` (default 5)
+    const enrichedList = Array.from(byId.values())
+      .sort((a: any, b: any) => new Date(b.checkinDate || 0).getTime() - new Date(a.checkinDate || 0).getTime())
+      .slice(0, recentLimit);
+
+    const liveCount = enrichedList.filter((c: any) => liveIds.has(String(c.id))).length;
+    const archivedFillCount = Math.max(0, enrichedList.length - liveCount);
 
     creds.polling.lastPolledAt = new Date().toISOString();
     saveCredentials(creds);
@@ -4182,7 +4240,9 @@ app.post('/api/agent/stage/scrape', async (req: Request, res: Response) => {
       earliestFoundDate: scrapeResult.earliestFoundDate,
       publicFeedCapped: scrapeResult.publicFeedCapped,
       inspectedCount: scrapeResult.inspectedCount,
-      eligibleCount: scrapeResult.eligibleCount
+      eligibleCount: scrapeResult.eligibleCount,
+      liveCount,
+      archivedFillCount
     });
   } catch (err: any) {
     addLog('error', 'Untappd Scraper', `Stage 1 pull failed: ${err.message}`);
