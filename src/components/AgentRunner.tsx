@@ -88,7 +88,7 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
     {
       num: 1,
       label: 'Pull Untappd',
-      desc: checkFromDate ? `${checkFromDate} to today (${pulledCount})` : `Today / yesterday (${pulledCount})`,
+      desc: `Last 5 check-ins (${pulledCount})`,
       actionLabel: isPullingStage ? 'Pulling...' : 'Run Stage 1',
       onAction: onRunStageScrape,
       busy: isPullingStage,
@@ -300,15 +300,15 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
             Untappd to Social Publisher
           </h2>
           <p className="text-xs sm:text-sm text-stone-400 leading-relaxed">
-            Run each stage separately to pull @{untappdUser}'s check-ins{' '}
+            Recent check-ins always show @{untappdUser}'s last 5 Untappd check-ins to inspect and draft, while the automated loop checks{' '}
             {checkFromDate ? (
               <>
                 from today back to <strong className="text-stone-200 font-mono">{checkFromDate}</strong>
               </>
             ) : (
-              'from today or yesterday'
+              'today or yesterday'
             )}
-            , review and edit drafts before posting, or trigger the full loop automatically.
+            .
           </p>
 
           <div className="pt-2 flex flex-wrap items-center gap-3">

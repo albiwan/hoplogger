@@ -10,6 +10,8 @@ interface PulledCheckinsListProps {
     earliestFoundDate: string | null;
     publicFeedCapped: boolean;
     inspectedCount: number;
+    liveCount?: number;
+    archivedFillCount?: number;
   } | null;
   scrapeError?: string | null;
   selectedCheckinId: string;
@@ -46,23 +48,25 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-800">
         <div>
           <h3 className="text-base font-bold tracking-tight text-white">
-            Stage 1 Results: Untappd Check-ins for Selected Period
+            Recent Untappd Check-ins (Last 5)
           </h3>
           <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400 mt-1">
             <span className="flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-amber-400" />
-              <span className="font-mono tabular-nums text-stone-300">
-                {windowRange ? `${windowRange.start} to ${windowRange.end}` : 'Selected date window'}
-              </span>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {windowRange?.isCustomRange ? 'Custom schedule range' : 'Default 1-day window'}
+              <span>Always showing the 5 most recent live check-ins</span>
             </span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-stone-300">
-              {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'} found
+              {Math.min(checkins.length, 5)} {Math.min(checkins.length, 5) === 1 ? 'check-in' : 'check-ins'} shown
             </span>
+            {windowRange && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-stone-400">
+                  Auto-loop window: <span className="font-mono tabular-nums text-stone-300">{windowRange.start} to {windowRange.end}</span>
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -89,18 +93,16 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
 
       {isPulling && checkins.length === 0 ? (
         <div className="py-8 text-center text-xs text-stone-400">
-          Searching live Untappd check-ins for the selected date range...
+          Pulling the last 5 live Untappd check-ins...
         </div>
       ) : checkins.length === 0 ? (
         <div className="py-8 text-center space-y-2.5">
           <Beer className="w-8 h-8 text-stone-600 mx-auto" />
           <p className="text-sm font-medium text-stone-300">
-            No Untappd check-ins found between {windowRange?.start || 'start'} and {windowRange?.end || 'today'}.
+            No public Untappd check-ins found yet.
           </p>
           <p className="text-xs text-stone-400 max-w-lg mx-auto">
-            {scrapeMeta?.latestFoundDate
-              ? `Latest visible Untappd check-in is from ${scrapeMeta.latestFoundDate}. Choose ${scrapeMeta.latestFoundDate} or earlier in Check From above to include it.`
-              : 'Try picking an earlier Check From date in the schedule bar above and re-running Stage 1.'}
+            Click Re-pull Untappd Check-ins above to refresh the latest 5 check-ins from Untappd.
           </p>
           {scrapeMeta?.latestFoundDate &&
             windowRange?.start &&
@@ -118,16 +120,13 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
         </div>
       ) : (
         <div className="space-y-2">
-          {scrapeMeta?.publicFeedCapped &&
-            windowRange?.start &&
-            scrapeMeta.earliestFoundDate &&
-            windowRange.start < scrapeMeta.earliestFoundDate && (
-              <div className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
-                Note: Untappd's public profile page shows your {scrapeMeta.inspectedCount} most recent check-ins (oldest visible: {scrapeMeta.earliestFoundDate}).
-              </div>
-            )}
+          {Boolean(scrapeMeta?.archivedFillCount && scrapeMeta.archivedFillCount > 0) && (
+            <div className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+              Untappd's public profile shows your latest {scrapeMeta?.liveCount ?? 0} check-in(s) before its login wall; the remaining {scrapeMeta?.archivedFillCount} are filled from your saved Untappd history so all 5 stay visible.
+            </div>
+          )}
           <div className="divide-y divide-stone-800/80">
-          {checkins.map((item) => {
+          {checkins.slice(0, 5).map((item) => {
             const isSelected = item.id === selectedCheckinId;
             const isBlueskyPublished =
               item.blueskyPost?.status === 'published' ||
