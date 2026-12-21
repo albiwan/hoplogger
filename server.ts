@@ -691,6 +691,254 @@ function buildPostedTrackerResponse() {
   };
 }
 
+// ---------------- LIVE BLUESKY FEED RECONCILIATION ---------------- //
+interface LiveBlueskyPostSummary {
+  uri: string;
+  cid: string;
+  postUrl: string;
+  text: string;
+  altText: string;
+  createdAt: string;
+  hasImage: boolean;
+}
+
+const BLUESKY_FEED_CACHE_MS = 60 * 1000;
+let cachedBlueskyFeed: { fetchedAt: number; handle: string; posts: LiveBlueskyPostSummary[] } | null = null;
+
+function normMatchText(value: any): string {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function escapeRegexChars(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function containsWholePhrase(haystack: string, phrase: string): boolean {
+  if (!haystack || !phrase) return false;
+  const re = new RegExp(`(?:^|\\s)${escapeRegexChars(phrase)}(?:$|\\s)`);
+  return re.test(haystack);
+}
+
+async function fetchLiveBlueskyAuthorPosts(forceRefresh = false): Promise<LiveBlueskyPostSummary[]> {
+  const creds = getCredentials();
+  const rawHandle = (creds.bluesky?.identifier || 'hoplogger.bsky.social').trim().replace(/^@/, '');
+  const handle = rawHandle.includes('.') ? rawHandle : `${rawHandle}.bsky.social`;
+
+  if (
+    !forceRefresh &&
+    cachedBlueskyFeed &&
+    cachedBlueskyFeed.handle === handle &&
+    Date.now() - cachedBlueskyFeed.fetchedAt < BLUESKY_FEED_CACHE_MS
+  ) {
+    return cachedBlueskyFeed.posts;
+  }
+
+  const posts: LiveBlueskyPostSummary[] = [];
+  let cursor: string | undefined;
+
+  try {
+    for (let page = 0; page < 3; page++) {
+      const params = new URLSearchParams({
+        actor: handle,
+        filter: 'posts_no_replies',
+        limit: '100'
+      });
+      if (cursor) params.set('cursor', cursor);
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      const res = await fetch(`https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?${params.toString()}`, {
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+
+      if (!res.ok) {
+        console.warn(`[Hoplogger] Live Bluesky feed sync returned HTTP ${res.status} for @${handle}`);
+        break;
+      }
+
+      const data: any = await res.json();
+      const feed = Array.isArray(data?.feed) ? data.feed : [];
+      for (const item of feed) {
+        const post = item?.post;
+        const uri = String(post?.uri || '');
+        if (!uri || !post?.record) continue;
+        // Skip reposts by checking author handle matches our handle (case-insensitive)
+        const authorHandle = String(post?.author?.handle || '').toLowerCase();
+        if (authorHandle && authorHandle !== handle.toLowerCase()) continue;
+
+        const rkey = uri.split('/').pop() || '';
+        const text = String(post.record.text || '');
+        const images = post?.embed?.images || post?.record?.embed?.images || [];
+        const altText = Array.isArray(images)
+          ? images.map((img: any) => String(img?.alt || '')).filter(Boolean).join(' ')
+          : '';
+        const hasImage = Array.isArray(images) && images.length > 0;
+        const createdAt = String(post.record.createdAt || post.indexedAt || '');
+
+        posts.push({
+          uri,
+          cid: String(post?.cid || ''),
+          postUrl: `https://bsky.app/profile/${encodeURIComponent(handle)}/post/${encodeURIComponent(rkey)}`,
+          text,
+          altText,
+          createdAt,
+          hasImage
+        });
+      }
+
+      if (!data?.cursor || feed.length === 0) break;
+      cursor = String(data.cursor);
+    }
+
+    if (posts.length > 0 || !cachedBlueskyFeed) {
+      cachedBlueskyFeed = { fetchedAt: Date.now(), handle, posts };
+    }
+    return posts;
+  } catch (err: any) {
+    console.warn(`[Hoplogger] Live Bluesky feed sync failed: ${err.message}`);
+    return cachedBlueskyFeed?.posts || [];
+  }
+}
+
+function findMatchingBlueskyPostForCheckin(
+  checkin: any,
+  posts: LiveBlueskyPostSummary[]
+): LiveBlueskyPostSummary | null {
+  if (!checkin?.beerName || !Array.isArray(posts) || posts.length === 0) return null;
+
+  const fullNorm = normMatchText(checkin.beerName);
+  const strippedYear = normMatchText(String(checkin.beerName).replace(/\s*\(\s*\d{4}\s*\)\s*$/, ''));
+  const candidates = Array.from(new Set([fullNorm, strippedYear].filter((s) => s.length >= 4)));
+  if (candidates.length === 0) return null;
+
+  const breweryNorm = normMatchText(checkin.brewery);
+  const breweryTokens = breweryNorm
+    .split(' ')
+    .filter((t) => t.length >= 4 && !['brewery', 'brewing', 'brouwerij', 'company', 'huisbrouwerij', 'the', 'and'].includes(t));
+  const venueNorm = normMatchText(checkin.venue);
+
+  const checkinTs = checkin.checkinDate ? new Date(checkin.checkinDate).getTime() : NaN;
+  const matches: LiveBlueskyPostSummary[] = [];
+
+  for (const post of posts) {
+    // Allow 36-hour slack before checkinDate in case of timezone differences
+    if (!Number.isNaN(checkinTs) && post.createdAt) {
+      const postTs = new Date(post.createdAt).getTime();
+      if (!Number.isNaN(postTs) && postTs < checkinTs - 36 * 60 * 60 * 1000) {
+        continue;
+      }
+    }
+
+    const haystack = normMatchText(`${post.text} ${post.altText}`);
+    const matchedCandidate = candidates.find((cand) => containsWholePhrase(haystack, cand));
+    if (!matchedCandidate) continue;
+
+    // For short single-word beer names, require brewery or venue context to prevent false positives
+    const isShortSingleWord = !matchedCandidate.includes(' ') && matchedCandidate.length < 8;
+    if (isShortSingleWord) {
+      const hasBrewery =
+        (breweryNorm && containsWholePhrase(haystack, breweryNorm)) ||
+        breweryTokens.some((tok) => containsWholePhrase(haystack, tok));
+      const hasVenue = venueNorm.length >= 4 && containsWholePhrase(haystack, venueNorm);
+      if (!hasBrewery && !hasVenue) continue;
+    }
+
+    matches.push(post);
+  }
+
+  if (matches.length === 0) return null;
+  // Prefer the newest verified match URL for display
+  matches.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+  return matches[0];
+}
+
+async function syncPostedCheckinsWithLiveBluesky(
+  extraCheckins: any[] = [],
+  forceRefresh = false
+): Promise<{ matchedCount: number; livePostsCount: number; newlyMarkedIds: string[] }> {
+  const posts = await fetchLiveBlueskyAuthorPosts(forceRefresh);
+  if (posts.length === 0) {
+    return { matchedCount: 0, livePostsCount: 0, newlyMarkedIds: [] };
+  }
+
+  const archive = getCheckins();
+  const candidatesById = new Map<string, any>();
+  for (const c of archive) {
+    if (c?.id) candidatesById.set(String(c.id), c);
+  }
+  for (const c of extraCheckins) {
+    if (c?.id && !candidatesById.has(String(c.id))) {
+      candidatesById.set(String(c.id), c);
+    }
+  }
+
+  let archiveChanged = false;
+  let matchedCount = 0;
+  const newlyMarkedIds: string[] = [];
+
+  for (const [id, checkin] of candidatesById.entries()) {
+    const matched = findMatchingBlueskyPostForCheckin(checkin, posts);
+    if (!matched) continue;
+    matchedCount++;
+
+    const alreadyRecordedBsky = isPlatformAlreadyPosted(id, 'bluesky').posted;
+    const postResult = {
+      status: 'published',
+      uri: matched.uri,
+      cid: matched.cid,
+      postUrl: matched.postUrl,
+      postedAt: matched.createdAt || new Date().toISOString(),
+      hasImage: matched.hasImage,
+      verified: true,
+      mode: 'live_bluesky_sync'
+    };
+
+    if (!alreadyRecordedBsky) {
+      recordPostedCheckin(checkin, 'bluesky', postResult);
+      newlyMarkedIds.push(id);
+      addLog(
+        'info',
+        'Bluesky Sync',
+        `Detected existing Bluesky post for '${checkin.beerName}' (ID: ${id}) and marked it as Already Posted.`,
+        { checkinId: id, postUrl: matched.postUrl }
+      );
+    }
+
+    const archiveIdx = archive.findIndex((c: any) => String(c.id) === id);
+    if (archiveIdx !== -1) {
+      const existing = archive[archiveIdx];
+      const existingBsky = existing.blueskyPost || {};
+      if (existingBsky.status !== 'published' || !existingBsky.postUrl || !existing.alreadyPosted) {
+        const mergedPlatforms = normalizeSocialPlatformList([...(existing.postedPlatforms || []), 'bluesky']);
+        archive[archiveIdx] = {
+          ...existing,
+          alreadyPosted: true,
+          postedPlatforms: mergedPlatforms,
+          status: existing.status === 'pulled' || existing.status === 'draft' || !existing.status ? 'processed' : existing.status,
+          blueskyPost: {
+            ...existingBsky,
+            ...postResult,
+            text: existingBsky.text || matched.text
+          }
+        };
+        archiveChanged = true;
+      }
+    }
+  }
+
+  if (archiveChanged) {
+    saveCheckins(archive);
+  }
+  syncPostedCheckinsWithArchive();
+
+  return { matchedCount, livePostsCount: posts.length, newlyMarkedIds };
+}
+
 function getLogs(): any[] {
   if (fs.existsSync(LOGS_FILE)) {
     try {
@@ -3569,6 +3817,9 @@ async function executeAgentLoop(
 
     const checkin = scrapeResult.checkin;
 
+    // Reconcile against live Bluesky feed before checking duplicate status
+    await syncPostedCheckinsWithLiveBluesky([checkin], true);
+
     // Step 2: Check if this check-in has already been posted to ANY social media platform - DO NOT REPEAT
     if (isCheckinAlreadyPosted(checkin.id)) {
       const existingPlatforms = getPostedPlatformsForCheckin(checkin.id);
@@ -3786,6 +4037,9 @@ function setupBlueskyCommentMonitor() {
 
 // Initialize background polling, Bluesky comment monitoring, personalities & posted tracker sync on boot
 syncPostedCheckinsWithArchive();
+syncPostedCheckinsWithLiveBluesky([], true).catch((err) => {
+  console.warn('[Hoplogger] Boot Bluesky sync skipped:', err?.message);
+});
 setupPolling();
 setupBlueskyCommentMonitor();
 getPersonalities();
@@ -3835,7 +4089,8 @@ app.put('/api/credentials', (req: Request, res: Response) => {
 });
 
 // GET /api/checkins
-app.get('/api/checkins', (_req: Request, res: Response) => {
+app.get('/api/checkins', async (_req: Request, res: Response) => {
+  await syncPostedCheckinsWithLiveBluesky();
   const postedState = syncPostedCheckinsWithArchive();
   const checkins = getCheckins().map((c: any) => enrichCheckinWithPostedStatus(c, postedState));
   res.json({ success: true, checkins });
@@ -4123,7 +4378,8 @@ app.patch('/api/preferences/schedule', (req: Request, res: Response) => {
 });
 
 // GET /api/posted-checkins (Authoritative Posted Beers Tracker & duplicate guard stats)
-app.get('/api/posted-checkins', (_req: Request, res: Response) => {
+app.get('/api/posted-checkins', async (_req: Request, res: Response) => {
+  await syncPostedCheckinsWithLiveBluesky();
   const tracker = buildPostedTrackerResponse();
   res.json({ success: true, postedCheckins: tracker, ...tracker });
 });
@@ -4217,8 +4473,18 @@ app.post('/api/agent/stage/scrape', async (req: Request, res: Response) => {
       saveCheckins(savedHistory);
     }
 
+    // Reconcile against live Bluesky feed so any beer already on Bluesky is ALWAYS marked Already Posted
+    await syncPostedCheckinsWithLiveBluesky(Array.from(byId.values()), true);
+    const refreshedPostedState = syncPostedCheckinsWithArchive();
+    const refreshedArchive = getCheckins();
+
     // Sort all real Untappd check-ins newest first and return the latest `recentLimit` (default 5)
     const enrichedList = Array.from(byId.values())
+      .map((item: any) => {
+        const latest = refreshedArchive.find((h: any) => String(h.id) === String(item.id));
+        const merged = latest ? { ...item, ...latest } : item;
+        return enrichCheckinWithPostedStatus(merged, refreshedPostedState);
+      })
       .sort((a: any, b: any) => new Date(b.checkinDate || 0).getTime() - new Date(a.checkinDate || 0).getTime())
       .slice(0, recentLimit);
 
@@ -4383,6 +4649,9 @@ app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
     const idx = checkins.findIndex((c: any) => String(c.id) === id);
     const baseRecord = idx !== -1 ? checkins[idx] : (checkin || { id, beerName: 'Untappd Check-in' });
     const beerName = baseRecord?.beerName || 'Untappd Check-in';
+
+    // Always cross-check live Bluesky feed before publishing to block duplicates posted outside this session
+    await syncPostedCheckinsWithLiveBluesky([baseRecord], true);
 
     const dupCheck = isPlatformAlreadyPosted(id, 'bluesky');
     if (dupCheck.posted) {
