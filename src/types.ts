@@ -278,6 +278,7 @@ export interface BlueskyCommentItem {
   beerLookup?: BeerLookupDetails | null;
   status: 'unanswered' | 'draft' | 'replied' | 'failed';
   draftReplyText?: string;
+  tasteReferences?: string[];
   replyUri?: string;
   replyCid?: string;
   replyUrl?: string;
@@ -285,6 +286,44 @@ export interface BlueskyCommentItem {
   repliedAt?: string;
   verified?: boolean;
   errorMessage?: string;
+}
+
+export interface UntappdFavouriteBeer {
+  id: string;
+  beerName: string;
+  brewery: string;
+  style?: string | null;
+  abv?: string | null;
+  rating: number;
+  comment?: string | null;
+  venue?: string | null;
+  checkinDate?: string | null;
+}
+
+export interface UntappdFavouriteBrewery {
+  brewery: string;
+  count: number;
+  avgRating: number;
+  maxRating: number;
+  topBeer: string;
+  topBeerRating: number;
+  styles: string[];
+}
+
+export interface UntappdFavouriteStyle {
+  style: string;
+  count: number;
+  avgRating: number;
+}
+
+export interface UntappdTasteProfile {
+  totalCheckins: number;
+  ratedCheckins: number;
+  highestRatedBeers: UntappdFavouriteBeer[];
+  favouriteBreweries: UntappdFavouriteBrewery[];
+  preferredStyles: UntappdFavouriteStyle[];
+  updatedAt: string;
+  sourceSummary: string;
 }
 
 export interface AgentLog {
@@ -347,6 +386,7 @@ export interface DiscoveredBlueskyPost {
   research?: BeerLookupDetails | null;
   status: 'new' | 'draft' | 'replied' | 'dismissed' | 'failed';
   draftReplyText?: string;
+  tasteReferences?: string[];
   personality?: string;
   personalityLabel?: string;
   replyUri?: string;
