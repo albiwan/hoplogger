@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Compass,
   RefreshCw,
@@ -15,6 +15,7 @@ import {
   AlertCircle,
   Hash,
   BookOpen,
+  Star,
 } from 'lucide-react';
 import {
   BlueskyDiscoverState,
@@ -104,12 +105,25 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
   const activeTagCount = hashtags.filter((h) => h.enabled).length;
   const learnedTagCount = hashtags.filter((h) => h.source === 'learned').length;
 
+  // Track previous server drafts so newly researched drafts are immediately reflected in the review box
+  const prevDraftsRef = useRef<Record<string, string>>({});
+
   useEffect(() => {
     setDraftEdits((prev) => {
       const next = { ...prev };
       for (const p of allPosts) {
-        if (next[p.uri] === undefined || p.status === 'replied') {
-          next[p.uri] = p.replyText || p.draftReplyText || '';
+        const serverDraft = p.draftReplyText || p.replyText || '';
+        const prevServer = prevDraftsRef.current[p.uri];
+
+        // If the server draft changed or arrived, sync it into the draft edits
+        if (serverDraft && serverDraft !== prevServer) {
+          next[p.uri] = serverDraft;
+          prevDraftsRef.current[p.uri] = serverDraft;
+        } else if (next[p.uri] === undefined && serverDraft) {
+          next[p.uri] = serverDraft;
+          prevDraftsRef.current[p.uri] = serverDraft;
+        } else if (p.status === 'replied' && p.replyText) {
+          next[p.uri] = p.replyText;
         }
       }
       return next;
@@ -140,12 +154,16 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
 
   const renderPostCard = (post: DiscoveredBlueskyPost) => {
     const isBusy = busyPostUri === post.uri;
-    const replyDraft = draftEdits[post.uri] ?? post.draftReplyText ?? '';
+    const serverDraft = post.draftReplyText || post.replyText || '';
+    const userEdit = draftEdits[post.uri];
+    // Fall back to server draft if user edit is empty or not yet modified
+    const replyDraft = userEdit !== undefined && userEdit !== '' ? userEdit : serverDraft;
     const charCount = replyDraft.length;
     const selectedPersona = personaByUri[post.uri] ?? post.personality ?? settings?.defaultPersonality ?? 'none';
     const hasValidPhoto = isSafeHttpUrl(post.photoUrl) && !failedImages[post.uri];
     const hasValidAvatar = isSafeHttpUrl(post.authorAvatar) && !failedImages[`avatar:${post.uri}`];
     const research = post.research;
+    const hasManualOverride = userEdit !== undefined && userEdit !== serverDraft && Boolean(serverDraft);
 
     return (
       <article
@@ -389,13 +407,32 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
                       </option>
                     ))}
                   </select>
-                  <span
-                    className={`font-mono tabular-nums ${
-                      charCount > 300 ? 'text-rose-400 font-semibold' : 'text-stone-400'
-                    }`}
-                  >
-                    {charCount}/300
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {hasManualOverride && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftEdits((prev) => {
+                            const next = { ...prev };
+                            delete next[post.uri];
+                            return next;
+                          });
+                        }}
+                        className="text-amber-400 hover:text-amber-300 text-xs flex items-center gap-1 cursor-pointer transition-colors"
+                        title="Revert back to AI-generated reply draft"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset to AI draft</span>
+                      </button>
+                    )}
+                    <span
+                      className={`font-mono tabular-nums ${
+                        charCount > 300 ? 'text-rose-400 font-semibold' : 'text-stone-400'
+                      }`}
+                    >
+                      {charCount}/300
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -413,6 +450,13 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
                 className="w-full flex-1 bg-stone-900 border border-stone-700 rounded-lg p-3 text-sm text-stone-100 placeholder-stone-500 leading-relaxed focus:outline-none focus:border-blue-400 resize-y"
               />
 
+              {post.tasteReferences && post.tasteReferences.length > 0 && (
+                <p className="text-xs text-amber-300/90 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <Star className="w-3.5 h-3.5 shrink-0 fill-amber-400 text-amber-400" />
+                  <span>From your Untappd favourites: {post.tasteReferences.join(' · ')}</span>
+                </p>
+              )}
+
               {post.errorMessage && (
                 <p className="text-xs text-rose-400 flex items-center gap-1.5">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -423,7 +467,15 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => onResearchAndDraft(post.uri, selectedPersona, true)}
+                  onClick={() => {
+                    // Clear any manual edits so the incoming fresh draft is unconditionally rendered
+                    setDraftEdits((prev) => {
+                      const next = { ...prev };
+                      delete next[post.uri];
+                      return next;
+                    });
+                    onResearchAndDraft(post.uri, selectedPersona, true);
+                  }}
                   disabled={isBusy}
                   className="px-4 py-2 rounded-lg text-xs font-medium bg-stone-800 hover:bg-stone-700 text-amber-300 border border-stone-700 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                 >

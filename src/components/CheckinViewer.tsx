@@ -22,7 +22,8 @@ import {
   Plus,
   Loader2,
   X,
-  Lock
+  Lock,
+  Unlock
 } from 'lucide-react';
 import { Checkin, POST_TONES, PostTone, PersonalityProfile } from '../types';
 
@@ -34,7 +35,7 @@ interface CheckinViewerProps {
   onRegenerateCopy: (checkin: Checkin, tone: PostTone, customToneNotes?: string, personality?: string) => Promise<void>;
   onResearchPersonality?: (name: string, sourceWork?: string, notes?: string) => Promise<PersonalityProfile | null>;
   onUpdateDraftText?: (checkinId: string, platform: 'bluesky' | 'instagram' | 'facebook', value: string) => void;
-  onPublishBluesky: (text: string, checkinId: string) => Promise<void>;
+  onPublishBluesky: (text: string, checkinId: string, allowRepost?: boolean) => Promise<void>;
   onPublishInstagram: (caption: string, photoUrl: string | null, checkinId: string) => Promise<void>;
   onPublishFacebook: (text: string, photoUrl: string | null, checkinId: string) => Promise<void>;
   onVerifyPost?: (checkin: Checkin, platform: 'bluesky' | 'instagram' | 'facebook') => Promise<void>;
@@ -69,6 +70,7 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
   const [instagramDraft, setInstagramDraft] = useState<string>(checkin?.instagramPost?.caption || '');
   const [facebookDraft, setFacebookDraft] = useState<string>(checkin?.facebookPost?.text || '');
   const [copiedType, setCopiedType] = useState<string | null>(null);
+  const [confirmBlueskyRepost, setConfirmBlueskyRepost] = useState(false);
   const [showResearchExtras, setShowResearchExtras] = useState(false);
   const [researchName, setResearchName] = useState('');
   const [researchSource, setResearchSource] = useState('');
@@ -81,6 +83,7 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
     setBlueskyDraft(checkin?.blueskyPost?.text || '');
     setInstagramDraft(checkin?.instagramPost?.caption || '');
     setFacebookDraft(checkin?.facebookPost?.text || '');
+    setConfirmBlueskyRepost(false);
   }, [
     checkin?.id,
     checkin?.tone,
@@ -731,19 +734,66 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                     )}
                   </div>
 
-                  <button
-                    onClick={() => onPublishBluesky(blueskyDraft, checkin.id)}
-                    disabled={isPublishing || !blueskyDraft.trim() || isBlueskyPosted}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 ${
-                      isBlueskyPosted
-                        ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/70 cursor-not-allowed'
-                        : 'bg-blue-500 hover:bg-blue-400 active:bg-blue-600 text-white disabled:opacity-50 cursor-pointer'
-                    }`}
-                  >
-                    {isBlueskyPosted ? <Lock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
-                    <span>{isBlueskyPosted ? 'Already Posted · Locked' : 'Post to Bluesky (Stage 3)'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isBlueskyPosted && !confirmBlueskyRepost && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmBlueskyRepost(true)}
+                        disabled={isPublishing || !blueskyDraft.trim() || blueskyChars > 300}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-amber-950/50 border border-amber-800/70 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        <Unlock className="w-3.5 h-3.5" />
+                        <span>Override &amp; Repost</span>
+                      </button>
+                    )}
+
+                    {!confirmBlueskyRepost && (
+                      <button
+                        onClick={() => onPublishBluesky(blueskyDraft, checkin.id, false)}
+                        disabled={isPublishing || !blueskyDraft.trim() || isBlueskyPosted}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 ${
+                          isBlueskyPosted
+                            ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/70 cursor-not-allowed'
+                            : 'bg-blue-500 hover:bg-blue-400 active:bg-blue-600 text-white disabled:opacity-50 cursor-pointer'
+                        }`}
+                      >
+                        {isBlueskyPosted ? <Lock className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+                        <span>{isBlueskyPosted ? 'Already Posted · Locked' : 'Post to Bluesky (Stage 3)'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {/* Inline One-Time Repost Override Confirmation */}
+                {isBlueskyPosted && confirmBlueskyRepost && (
+                  <div className="mt-3 p-3 rounded-lg bg-amber-950/40 border border-amber-700/60 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                    <span className="text-amber-200">
+                      This check-in is already live on Bluesky. Submit this draft as a new post?
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmBlueskyRepost(false)}
+                        disabled={isPublishing}
+                        className="px-3 py-1.5 rounded-lg text-xs font-medium text-stone-300 hover:text-white bg-stone-900 border border-stone-700 cursor-pointer disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onPublishBluesky(blueskyDraft, checkin.id, true);
+                          setConfirmBlueskyRepost(false);
+                        }}
+                        disabled={isPublishing || !blueskyDraft.trim() || blueskyChars > 300}
+                        className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-stone-950 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{isPublishing ? 'Posting...' : 'Confirm & Repost'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
