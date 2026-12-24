@@ -658,6 +658,25 @@ export const CheckinViewer: React.FC<CheckinViewerProps> = ({
                     className="w-full mt-4 mb-3 bg-stone-950 border border-stone-800 focus:border-blue-400 focus:outline-none rounded-lg p-3.5 font-sans text-sm text-stone-200 placeholder-stone-500 leading-relaxed resize-y"
                   />
 
+                  {checkin.blueskyPost?.breweryMention?.handle && (
+                    <div className="mb-3 px-3 py-1.5 rounded-lg border border-blue-500/20 bg-blue-500/5 text-[11px] text-blue-200 flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        Brewery tagged:{' '}
+                        <a
+                          href={checkin.blueskyPost.breweryMention.profileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-blue-300 hover:text-blue-200 underline decoration-blue-400/40"
+                        >
+                          @{checkin.blueskyPost.breweryMention.handle}
+                        </a>
+                      </span>
+                      <span className="text-blue-300/70 shrink-0">
+                        {checkin.blueskyPost.breweryMention.confidence === 'high' ? 'Verified match' : 'Likely match'}
+                      </span>
+                    </div>
+                  )}
+
                   {/* Attached Check-in Image Preview for Bluesky */}
                   {checkin.photoUrl && (
                     <div className="mb-3 rounded-lg overflow-hidden border border-stone-800 bg-stone-950">

@@ -2078,6 +2078,312 @@ Produce concrete, actionable stylistic instructions capturing their authentic vo
   throw new Error(lastErr?.message || `Failed to research personality for ${subject}.`);
 }
 
+export interface BreweryBlueskyAccount {
+  handle: string;
+  did: string;
+  displayName: string;
+  description?: string;
+  avatar?: string | null;
+  profileUrl: string;
+  confidence: 'high' | 'medium';
+  score: number;
+  matchedOn: string;
+}
+
+const blueskyHandleDidCache = new Map<string, { did: string; expiresAt: number }>();
+const breweryBlueskyCache = new Map<string, { account: BreweryBlueskyAccount | null; expiresAt: number }>();
+
+const BLUESKY_DID_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const BREWERY_FOUND_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const BREWERY_MISS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+function normalizeForMatch(raw: string): string {
+  return String(raw || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function compactAlnum(raw: string): string {
+  return normalizeForMatch(raw).replace(/\s+/g, '');
+}
+
+function stripBrewerySuffixTokens(raw: string): string {
+  return normalizeForMatch(raw)
+    .replace(
+      /\b(the|and|of|brewing company|brewing co|brewing|brewery|breweries|brew co|brew|brouwerij|brasserie|brauerei|birrificio|beer co|beer|ales|ltd|limited|llc|inc|plc)\b/g,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function scoreBlueskyBreweryCandidate(actor: any, breweryName: string): { score: number; matchedOn: string } {
+  const handle = String(actor?.handle || '').toLowerCase().trim();
+  const displayName = String(actor?.displayName || '').trim();
+  const description = String(actor?.description || '').trim();
+  if (!handle || handle === 'handle.invalid') {
+    return { score: -100, matchedOn: 'invalid handle' };
+  }
+
+  const fullNorm = normalizeForMatch(breweryName);
+  const fullCompact = compactAlnum(breweryName);
+  const coreNorm = stripBrewerySuffixTokens(breweryName) || fullNorm;
+  const coreCompact = compactAlnum(coreNorm);
+  const coreTokens = coreNorm.split(' ').filter((t) => t.length >= 2);
+  if (!coreCompact || coreTokens.length === 0) {
+    return { score: -100, matchedOn: 'empty query' };
+  }
+
+  const isCustomDomain = !handle.endsWith('.bsky.social');
+  const handleLeftPart = isCustomDomain
+    ? handle.replace(/\.(co\.uk|org\.uk|com|co|uk|be|de|eu|nl|fr|beer|brewing|io|net|org|app|bar|pub)$/i, '')
+    : handle.replace(/\.bsky\.social$/i, '');
+  const handleCompact = compactAlnum(handleLeftPart);
+  const displayNorm = normalizeForMatch(displayName);
+  const displayCompact = compactAlnum(displayName);
+  const bioNorm = normalizeForMatch(description);
+  const combinedText = `${displayNorm} ${handle} ${bioNorm}`;
+
+  // Exclude obvious unofficial/fan/parody/bot/aggregator/unrelated accounts
+  const negativeRegex = /\b(unofficial|parody|fan account|fan page|tribute|not affiliated|automation bot|rss bot|untappd bot|check in bot|bottle shop|beer blogger|beer review|podcast|news feed)\b/i;
+  const looksUnofficial = negativeRegex.test(`${displayNorm} ${bioNorm}`);
+
+  const breweryBioRegex =
+    /\b(brewery|brewing|brewer|brewers|we brew|independent brew|microbrewery|craft beer|real ale|cask|keg|taproom|brouwerij|brasserie|brauerei|birrificio|beer|ales|stout|ipa|lager|pilsner|trappist|est \d{4}|founded in)\b/i;
+  const hasBreweryBioSignal = breweryBioRegex.test(bioNorm);
+  const hasBreweryNameSignal = /\b(brew|brewery|brewing|beer|ale|ales|brouwerij|brasserie|brauerei|birrificio)\b/i.test(
+    `${displayNorm} ${handle}`
+  );
+  const hasBeerDomain = /\.(beer|brewing)$/i.test(handle);
+
+  // Must carry at least one beer/brewery signal to avoid matching generic namesakes
+  if (!hasBreweryBioSignal && !hasBreweryNameSignal && !hasBeerDomain) {
+    return { score: -50, matchedOn: 'no brewery signal' };
+  }
+
+  let score = 0;
+  const reasons: string[] = [];
+
+  // Display name match
+  if (displayCompact === fullCompact || displayCompact === coreCompact) {
+    score += 55;
+    reasons.push('exact display name');
+  } else if (coreTokens.length >= 2 && coreTokens.every((t) => displayNorm.includes(t))) {
+    score += 42;
+    reasons.push('all core tokens in name');
+  } else if (displayCompact.startsWith(coreCompact) && coreCompact.length >= 4) {
+    score += 36;
+    reasons.push('display name prefix');
+  } else if (displayNorm.split(' ').includes(coreTokens[0]) && coreTokens.length === 1 && coreTokens[0].length >= 4) {
+    score += 30;
+    reasons.push('single core token in name');
+  }
+
+  // Handle match
+  if (isCustomDomain && handleCompact.includes(coreCompact) && coreCompact.length >= 3) {
+    score += 50;
+    reasons.push('custom domain match');
+  } else if (handleCompact === fullCompact || handleCompact === coreCompact) {
+    score += 45;
+    reasons.push('exact handle');
+  } else if (coreTokens.every((t) => handleCompact.includes(t))) {
+    score += 38;
+    reasons.push('all core tokens in handle');
+  } else if (coreCompact.length >= 4 && handleCompact.includes(coreCompact)) {
+    score += 32;
+    reasons.push('handle contains name');
+  }
+
+  // Guard: require strong token presence in either display name or handle
+  const matchedInDisplay = coreTokens.filter((t) => displayCompact.includes(t)).length;
+  const matchedInHandle = coreTokens.filter((t) => handleCompact.includes(t)).length;
+  const bestTokenCoverage = Math.max(matchedInDisplay, matchedInHandle) / coreTokens.length;
+  if (bestTokenCoverage < (coreTokens.length <= 2 ? 1 : 0.66)) {
+    return { score: -20, matchedOn: 'insufficient token match' };
+  }
+
+  // Single short word safety check (e.g. "Track", "DEYA", "Kern"): demand brewery clue in name/handle/domain
+  if (coreTokens.length === 1 && coreTokens[0].length <= 6 && !hasBreweryNameSignal && !hasBeerDomain && !isCustomDomain) {
+    score -= 20;
+  }
+
+  if (hasBreweryBioSignal) {
+    score += 22;
+    reasons.push('brewery bio');
+  }
+  if (hasBreweryNameSignal || hasBeerDomain) {
+    score += 18;
+    reasons.push(hasBeerDomain ? '.beer domain' : 'brewery keyword');
+  }
+  if (/\bofficial\b/i.test(combinedText)) {
+    score += 12;
+    reasons.push('official');
+  }
+  if (isCustomDomain) {
+    score += 12;
+    reasons.push('verified domain');
+  }
+  if (looksUnofficial) {
+    score -= 80;
+    reasons.push('unofficial penalty');
+  }
+
+  // Slight penalty if account name is clearly a pub/venue rather than the brewery itself
+  if (/\b(pub|bar|bottle shop|off licence|taproom only|hotel|inn|restaurant)\b/i.test(displayNorm) && !/\b(brew|brewery|brewing|brouwerij|brasserie|brauerei)\b/i.test(displayNorm)) {
+    score -= 35;
+    reasons.push('venue penalty');
+  }
+
+  return { score, matchedOn: reasons.join(', ') || 'weak match' };
+}
+
+async function findBlueskyBreweryAccount(breweryName: string): Promise<BreweryBlueskyAccount | null> {
+  const cleaned = String(breweryName || '').trim();
+  if (!cleaned || cleaned.length < 2 || /^(unknown|local brewery|homebrew)$/i.test(cleaned)) {
+    return null;
+  }
+
+  const cacheKey = normalizeForMatch(cleaned);
+  const cached = breweryBlueskyCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.account;
+  }
+
+  const core = stripBrewerySuffixTokens(cleaned);
+  const queryCandidates: string[] = [];
+  const pushQuery = (q: string) => {
+    const trimmed = q.trim();
+    if (trimmed.length >= 2 && !queryCandidates.some((x) => x.toLowerCase() === trimmed.toLowerCase())) {
+      queryCandidates.push(trimmed);
+    }
+  };
+
+  pushQuery(cleaned);
+  if (core && core !== normalizeForMatch(cleaned)) {
+    if (core.split(' ').length === 1 && core.length <= 6) {
+      pushQuery(`${core} brewery`);
+      pushQuery(`${core} brewing`);
+    } else {
+      pushQuery(core);
+    }
+  } else if (core && core.split(' ').length === 1 && core.length <= 6) {
+    pushQuery(`${core} brewery`);
+  }
+
+  const actorMap = new Map<string, any>();
+  for (const query of queryCandidates.slice(0, 3)) {
+    try {
+      const url = `https://public.api.bsky.app/xrpc/app.bsky.actor.searchActors?q=${encodeURIComponent(query)}&limit=8`;
+      const res = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const actors = Array.isArray(data?.actors) ? data.actors : [];
+      for (const actor of actors) {
+        if (actor?.did && actor?.handle && !actorMap.has(actor.did)) {
+          actorMap.set(actor.did, actor);
+        }
+      }
+    } catch {
+      // Ignore individual transient Bluesky search errors
+    }
+  }
+
+  let best: { actor: any; score: number; matchedOn: string } | null = null;
+  for (const actor of actorMap.values()) {
+    const evaluated = scoreBlueskyBreweryCandidate(actor, cleaned);
+    if (evaluated.score > (best?.score ?? -Infinity)) {
+      best = { actor, score: evaluated.score, matchedOn: evaluated.matchedOn };
+    }
+  }
+
+  if (!best || best.score < 60) {
+    breweryBlueskyCache.set(cacheKey, { account: null, expiresAt: Date.now() + BREWERY_MISS_CACHE_TTL_MS });
+    addLog('info', 'Bluesky Lookup', `No confident Bluesky account found for brewery '${cleaned}'`, {
+      brewery: cleaned,
+      candidatesChecked: actorMap.size,
+      bestScore: best?.score ?? null,
+      bestHandle: best?.actor?.handle ?? null
+    });
+    return null;
+  }
+
+  const handle = String(best.actor.handle).toLowerCase();
+  const did = String(best.actor.did);
+  blueskyHandleDidCache.set(handle, { did, expiresAt: Date.now() + BLUESKY_DID_CACHE_TTL_MS });
+
+  const account: BreweryBlueskyAccount = {
+    handle,
+    did,
+    displayName: String(best.actor.displayName || handle),
+    description: best.actor.description ? String(best.actor.description).slice(0, 240) : undefined,
+    avatar: best.actor.avatar || null,
+    profileUrl: `https://bsky.app/profile/${encodeURIComponent(handle)}`,
+    confidence: best.score >= 85 ? 'high' : 'medium',
+    score: best.score,
+    matchedOn: best.matchedOn
+  };
+
+  breweryBlueskyCache.set(cacheKey, { account, expiresAt: Date.now() + BREWERY_FOUND_CACHE_TTL_MS });
+  addLog(
+    'success',
+    'Bluesky Lookup',
+    `Found Bluesky account @${account.handle} for brewery '${cleaned}' (${account.confidence} confidence)`,
+    {
+      brewery: cleaned,
+      handle: account.handle,
+      displayName: account.displayName,
+      score: account.score,
+      matchedOn: account.matchedOn,
+      profileUrl: account.profileUrl
+    }
+  );
+  return account;
+}
+
+function ensureBlueskyMention(text: string, handle: string, breweryName?: string, maxLen = 300): string {
+  const cleanHandle = String(handle || '').replace(/^@+/, '').trim();
+  if (!cleanHandle) return text;
+  const mention = `@${cleanHandle}`;
+  const escapedHandle = cleanHandle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(`(^|[^A-Za-z0-9_@.-])@${escapedHandle}(?=[^A-Za-z0-9_.-]|$)`, 'i').test(text)) {
+    return text.trim();
+  }
+
+  let candidate = text.trim();
+
+  // First try replacing the brewery hashtag directly (if present) with the @mention
+  const breweryTag = breweryName ? toCamelHashtag(breweryName) : null;
+  if (breweryTag) {
+    const escapedTag = breweryTag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const tagReplaced = candidate.replace(new RegExp(`(^|\\s)${escapedTag}(?=\\s|$|[.,!?;:])`, 'i'), `$1${mention}`);
+    if (tagReplaced !== candidate && tagReplaced.length <= maxLen) {
+      return tagReplaced.trim();
+    }
+  }
+
+  // Next try appending cleanly within maxLen, trimming generic filler hashtags if needed
+  if (`${candidate} ${mention}`.length <= maxLen) {
+    return `${candidate} ${mention}`.trim();
+  }
+
+  const fillerTags = ['#Hoplogger', '#Untappd', '#CraftBeer', '#Beer', '#UKCraftBeer'];
+  for (const filler of fillerTags) {
+    if (`${candidate} ${mention}`.length <= maxLen) break;
+    candidate = candidate
+      .replace(new RegExp(`\\s*${filler}(?=\\s|$)`, 'ig'), '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+  if (`${candidate} ${mention}`.length <= maxLen) {
+    return `${candidate} ${mention}`.trim();
+  }
+  return text.trim();
+}
+
 // Gemini AI Post Generator
 async function generateSocialPosts(
   checkin: any,
@@ -2111,6 +2417,11 @@ async function generateSocialPosts(
     ? (activePersonality.sourceWork ? `${activePersonality.name} (${activePersonality.sourceWork})` : activePersonality.name)
     : 'None';
 
+  const breweryBluesky = await findBlueskyBreweryAccount(checkin.brewery || '');
+  const blueskyRequiredTags = breweryBluesky
+    ? [venueTag].filter((t): t is string => Boolean(t))
+    : requiredTags;
+
   // Anti-repetition memory: inspect recent Bluesky posts and pick a fresh creative angle
   const recentBlueskyTexts = getRecentBlueskyPosts(8).filter(
     (t) => !checkin.beerName || !t.toLowerCase().includes(String(checkin.beerName).toLowerCase())
@@ -2134,8 +2445,8 @@ async function generateSocialPosts(
     'info',
     'AI Copy Generator',
     activePersonality
-      ? `Prompting Gemini as ${personalityDisplay} (${tone.label.toLowerCase()} British English, angle: ${chosenAngle.label}) for ${checkin.beerName}...`
-      : `Prompting Gemini for ${tone.label.toLowerCase()} British English copy (angle: ${chosenAngle.label}) for ${checkin.beerName}...`,
+      ? `Prompting Gemini as ${personalityDisplay} (${tone.label.toLowerCase()} British English, angle: ${chosenAngle.label}${breweryBluesky ? `, @${breweryBluesky.handle}` : ''}) for ${checkin.beerName}...`
+      : `Prompting Gemini for ${tone.label.toLowerCase()} British English copy (angle: ${chosenAngle.label}${breweryBluesky ? `, @${breweryBluesky.handle}` : ''}) for ${checkin.beerName}...`,
     {
       tone: tone.id,
       creativeAngle: chosenAngle.id,
@@ -2144,6 +2455,7 @@ async function generateSocialPosts(
       hasCustomNotes: Boolean(customNotes),
       venueLocation: venueLocationLabel || null,
       isServedAtVenue,
+      breweryBlueskyHandle: breweryBluesky?.handle || null,
       requiredTags
     }
   );
@@ -2167,11 +2479,15 @@ ACTIVE WRITING PERSONALITY (CRITICAL — WRITE AS THIS PERSON):
 - CRITICAL PERSPECTIVE RULE: Write Bluesky, Instagram, and Facebook strictly AS IF YOU ARE ${activePersonality.name} — as though ${activePersonality.name} personally visited ${rawVenue || 'this pub'}, tried "${checkin.beerName}", reacted to the ${checkin.rating}/5 score and tasting notes in their own unmistakable voice, and is posting directly to their own social feeds! Do NOT describe ${activePersonality.name} in the third person; speak directly AS them in first person ("I", "my").`
     : '';
 
+  const blueskyBreweryMentionBlock = breweryBluesky
+    ? `\nBLUESKY BREWERY ACCOUNT FOUND:\n- Verified Bluesky handle for ${checkin.brewery}: @${breweryBluesky.handle} (${breweryBluesky.displayName})\n- For the BLUESKY post ONLY, naturally @ mention @${breweryBluesky.handle} directly in the sentence (do NOT duplicate it with ${breweryTag || 'a brewery hashtag'} on Bluesky). Keep Instagram and Facebook using hashtags normally.`
+    : '';
+
   const prompt = `
 ${activePersonality ? `You are ${personalityDisplay}, writing your own social media posts about a beer check-in:` : 'I just checked in a beer on Untappd and I am writing my own social media posts about it:'}
 
 Beer Name: ${checkin.beerName}
-Brewery: ${checkin.brewery}${breweryTag ? ` (Required hashtag: ${breweryTag})` : ''}
+Brewery: ${checkin.brewery}${breweryTag ? ` (Required hashtag for Instagram & Facebook${breweryBluesky ? '' : ' & Bluesky'}: ${breweryTag})` : ''}${breweryBluesky ? ` | Verified Bluesky Handle: @${breweryBluesky.handle}` : ''}
 Style: ${checkin.style || 'Craft Beer'}
 ABV: ${checkin.abv || 'N/A'}
 Venue: ${rawVenue || 'Untappd Check-in'}${venueTag ? ` (Required hashtag: ${venueTag})` : ''}
@@ -2183,6 +2499,7 @@ Untappd Review / Tasting Notes: "${checkin.comment || 'Tasting great!'}"
 Requested Post Type / Tone: ${tone.label}
 Tone Guidance: ${tone.styleDirection}
 CREATIVE EXPERIMENT ANGLE FOR THIS POST (FOLLOW THIS BOLDLY): ${chosenAngle.label} — ${chosenAngle.direction}
+${blueskyBreweryMentionBlock}
 ${recentAvoidBlock}
 ${personalityBlock}
 ${customNotes ? `Additional Style Direction: ${customNotes}` : ''}
@@ -2200,36 +2517,44 @@ STRICT LANGUAGE, VOICE, ORIGINALITY, SERVING, LOCATION & HASHTAG RULES:
   }
 - NEVER write in the third person. Do NOT mention "Albiwan", "@Albiwan", "the drinker", "this beer lover", "he", "she", or "they" when referring to the person drinking or reviewing the beer.
 - WORLD LOCATION REQUIREMENT: In the Bluesky post, Instagram post, AND Facebook post, explicitly reference where in the world the venue is located in natural British English (for example, if the geographic location is "Brugge België, West-Vlaanderen", write "in Bruges, Belgium"; if "Watou België, West-Vlaanderen", write "in Watou, Belgium"; if London, write "in London, UK"). Translate any Dutch/local country spellings like "België" into natural British English ("Belgium").
-- BREWERY & VENUE HASHTAGS REQUIREMENT: The Bluesky post, Instagram caption, AND Facebook post MUST each include ${breweryTag ? `the brewery hashtag ${breweryTag}` : 'a hashtag for the brewery'}${venueTag ? ` AND the venue hashtag ${venueTag}` : ' AND a hashtag for the venue'}.
+- BREWERY & VENUE HASHTAGS REQUIREMENT: Instagram and Facebook MUST each include ${breweryTag ? `the brewery hashtag ${breweryTag}` : 'a hashtag for the brewery'}${venueTag ? ` AND the venue hashtag ${venueTag}` : ' AND a hashtag for the venue'}. ${
+    breweryBluesky
+      ? `Bluesky MUST mention @${breweryBluesky.handle}${venueTag ? ` AND include the venue hashtag ${venueTag}` : ''}.`
+      : `Bluesky MUST include ${requiredTags.join(' ')}.`
+  }
 
 Convert this check-in into THREE distinct, bold, authentic, natural-language British English posts (each with a DIFFERENT opening line!)${activePersonality ? ` written AS ${personalityDisplay}` : ` matching the requested "${tone.label}" tone`}:
 
 1. Bluesky Post:
 - Follow the creative angle "${chosenAngle.label}" boldly — make it sound fresh, spontaneous, and completely unlike the recent posts listed above!
 - Strictly in British English and first-person perspective${activePersonality ? ` in the unmistakable voice of ${activePersonality.name}` : ''}. No banned repetitive openers, and never say "I poured" when served at a venue.
-- Strictly under 285 characters total (hard Bluesky ceiling is 300 characters, including hashtags!).
+- Strictly under 285 characters total (hard Bluesky ceiling is 300 characters, including @mentions and hashtags!).
 - Clearly convey the beer name, brewery, venue, where in the world the venue was, and rating (${checkin.rating}/5).
 - Reflect the tasting notes${activePersonality ? ` filtered through ${activePersonality.name}'s signature wit and tone` : ` in the "${tone.label}" voice`}.
-- MUST include ${requiredTags.join(' ')} (prioritising ${requiredTags.join(' ')} so total stays under 285 characters).
+- ${
+    breweryBluesky
+      ? `MUST tag @${breweryBluesky.handle} naturally in the post${blueskyRequiredTags.length > 0 ? ` AND include ${blueskyRequiredTags.join(' ')}` : ''} (skipping ${breweryTag || 'a redundant brewery hashtag'} so total stays cleanly under 285 characters).`
+      : `MUST include ${requiredTags.join(' ')} (prioritising ${requiredTags.join(' ')} so total stays under 285 characters).`
+  }
 
 2. Instagram Post:
 - Strictly in British English and first person${activePersonality ? ` completely in character as ${personalityDisplay}` : ''}. Use a different opening hook than Bluesky!
 - Mention the beer name, brewery, venue, where in the world the venue was (city and country in British English), the ${checkin.rating}/5 rating, and the tasting notes naturally.
 - End with a short conversational closing line or question to followers that fits ${activePersonality ? activePersonality.name : `the "${tone.label}" tone`}.
-- Include 5-9 tailored hashtags that MUST include ${requiredTags.join(' ')}.
+- Include 5-9 tailored hashtags that MUST include ${requiredTags.join(' ')}. (Do NOT put Bluesky @handles in Instagram.)
 
 3. Facebook Post:
 - Strictly in British English and first person${activePersonality ? ` written completely in character as ${personalityDisplay}` : ' written naturally for Facebook friends and craft beer mates'}. Use a different opening hook than Bluesky and Instagram!
 - Mention the beer name, brewery, style/ABV if helpful, venue, where in the world the venue was (city and country in British English), the ${checkin.rating}/5 rating, and the tasting notes${checkin.photoUrl ? ' (accompanying the check-in photo)' : ' (text-only update)'}.
 - End with a fitting closing remark${activePersonality ? ` in ${activePersonality.name}'s voice` : ''}.
-- Include 3-6 natural hashtags that MUST include ${requiredTags.join(' ')}.
+- Include 3-6 natural hashtags that MUST include ${requiredTags.join(' ')}. (Do NOT put Bluesky @handles in Facebook.)
 
 Also provide a short 'tastingSummary' (1-sentence British English first-person takeaway${activePersonality ? ` as ${activePersonality.name}` : ''}) and 'hookTitle' (3-6 words in British English${activePersonality ? ` fitting ${activePersonality.name}` : ''}).
 `;
 
   const systemInstructionText = activePersonality
-    ? `${activePersonality.systemInstruction} You must also honour the "${tone.label}" pacing (${tone.styleDirection}) and the creative angle "${chosenAngle.label}" (${chosenAngle.direction}). Always write strictly in British English (UK spellings such as flavour, colour, favourite, humour, -ise/-our/-re) and first person AS ${personalityDisplay}. Never fall back on wooden openers like "I've just been served", "I was served", "I ordered", or "I poured". Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in every post. Never mention "Albiwan" or write in the third person, and keep Bluesky strictly under 285 characters.`
-    : `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and first-person perspective as the person who checked in the beer. Be inventive, playful, spontaneous, and varied — embrace the creative angle "${chosenAngle.label}" (${chosenAngle.direction}) and NEVER start posts with tired formulas like "I've just been served", "I was served", "I just ordered", "I ordered", "Just ordered", or "I poured". When at a pub, bar, or venue, never claim you poured the beer yourself — you don't even need to mention ordering or serving at all! Always mention where in the world the venue was located and always include hashtags for both the brewery and the venue in every post. Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never sound corporate or robotic.`;
+    ? `${activePersonality.systemInstruction} You must also honour the "${tone.label}" pacing (${tone.styleDirection}) and the creative angle "${chosenAngle.label}" (${chosenAngle.direction}). Always write strictly in British English (UK spellings such as flavour, colour, favourite, humour, -ise/-our/-re) and first person AS ${personalityDisplay}. Never fall back on wooden openers like "I've just been served", "I was served", "I ordered", or "I poured". Always mention where in the world the venue was located.${breweryBluesky ? ` On Bluesky, naturally @ mention the brewery's verified account @${breweryBluesky.handle}; on Instagram and Facebook use hashtags only.` : ' Always include hashtags for both the brewery and the venue in every post.'} Never mention "Albiwan" or write in the third person, and keep Bluesky strictly under 285 characters.`
+    : `${tone.systemVoice} Always write strictly in British English (UK spellings such as flavour, colour, favourite, -ise/-our/-re) and first-person perspective as the person who checked in the beer. Be inventive, playful, spontaneous, and varied — embrace the creative angle "${chosenAngle.label}" (${chosenAngle.direction}) and NEVER start posts with tired formulas like "I've just been served", "I was served", "I just ordered", "I ordered", "Just ordered", or "I poured". When at a pub, bar, or venue, never claim you poured the beer yourself — you don't even need to mention ordering or serving at all! Always mention where in the world the venue was located.${breweryBluesky ? ` On Bluesky, naturally @ mention the brewery's verified account @${breweryBluesky.handle}; on Instagram and Facebook use hashtags only.` : ' Always include hashtags for both the brewery and the venue in every post.'} Never use third-person names, handles, or pronouns (never say "Albiwan", "@Albiwan", "the drinker", "he", "she", or "they" for the reviewer), and never sound corporate or robotic.`;
 
   const maxAttempts = 3;
   let lastError: any = null;
@@ -2248,7 +2573,7 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
             properties: {
               hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook in British English" },
               tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in British English and first person" },
-              blueskyText: { type: Type.STRING, description: "Wild, varied British English Bluesky post text strictly under 285 characters, never starting with 'I've just been served', 'I was served', or 'I ordered', referencing where in the world the venue was and including hashtags for both the brewery and venue" },
+              blueskyText: { type: Type.STRING, description: `Wild, varied British English Bluesky post text strictly under 285 characters, never starting with 'I've just been served', 'I was served', or 'I ordered', referencing where in the world the venue was${breweryBluesky ? `, mentioning @${breweryBluesky.handle}` : ', including hashtags for both the brewery and venue'}` },
               instagramCaption: { type: Type.STRING, description: "Full varied British English Instagram caption with a different opening from Bluesky, referencing where in the world the venue was and including hashtags for both the brewery and venue" },
               facebookText: { type: Type.STRING, description: "Natural, varied British English Facebook post with a different opening from Bluesky and Instagram, referencing where in the world the venue was and including hashtags for both the brewery and venue" }
             },
@@ -2262,15 +2587,15 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         throw new Error('Model returned an incomplete social post payload.');
       }
 
-      parsed.blueskyText = ensureRequiredHashtags(
-        breakClichéBlueskyOpener(
-          sanitizeServedPhrasing(parsed.blueskyText, isServedAtVenue, recentBlueskyTexts),
-          recentBlueskyTexts,
-          Boolean(activePersonality)
-        ),
-        requiredTags,
-        300
+      let blueskyDraftText = breakClichéBlueskyOpener(
+        sanitizeServedPhrasing(parsed.blueskyText, isServedAtVenue, recentBlueskyTexts),
+        recentBlueskyTexts,
+        Boolean(activePersonality)
       );
+      if (breweryBluesky) {
+        blueskyDraftText = ensureBlueskyMention(blueskyDraftText, breweryBluesky.handle, checkin.brewery, 300);
+      }
+      parsed.blueskyText = ensureRequiredHashtags(blueskyDraftText, blueskyRequiredTags, 300);
       parsed.instagramCaption = ensureRequiredHashtags(
         sanitizeServedPhrasing(parsed.instagramCaption, isServedAtVenue, recentBlueskyTexts),
         requiredTags
@@ -2286,7 +2611,7 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
       addLog(
         'success',
         'AI Copy Generator',
-        `Generated ${tone.label.toLowerCase()} social copy (${chosenAngle.label})${activePersonality ? ` as ${personalityDisplay}` : ''} for '${checkin.beerName}'`,
+        `Generated ${tone.label.toLowerCase()} social copy (${chosenAngle.label}${breweryBluesky ? `, tagged @${breweryBluesky.handle}` : ''})${activePersonality ? ` as ${personalityDisplay}` : ''} for '${checkin.beerName}'`,
         {
           tone: tone.id,
           creativeAngle: chosenAngle.id,
@@ -2298,6 +2623,7 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
           facebookChars: parsed.facebookText.length,
           venueLocation: venueLocationLabel || null,
           isServedAtVenue,
+          breweryBlueskyHandle: breweryBluesky?.handle || null,
           requiredTags
         }
       );
@@ -2310,7 +2636,8 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
         creativeAngleLabel: chosenAngle.label,
         personality: activePersonality ? activePersonality.id : 'none',
         personalityLabel: personalityDisplay,
-        customToneNotes: customNotes
+        customToneNotes: customNotes,
+        blueskyBreweryMention: breweryBluesky
       };
     } catch (error: any) {
       lastError = error;
@@ -2470,6 +2797,65 @@ function extractBlueskyTagFacets(text: string) {
   return facets;
 }
 
+async function resolveBlueskyHandleDid(handle: string): Promise<string | null> {
+  const cleanHandle = String(handle || '').replace(/^@+/, '').toLowerCase().trim();
+  if (!cleanHandle || !cleanHandle.includes('.')) return null;
+
+  const cached = blueskyHandleDidCache.get(cleanHandle);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.did;
+  }
+
+  try {
+    const res = await fetch(
+      `https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(cleanHandle)}`,
+      { headers: { Accept: 'application/json' } }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const did = typeof data?.did === 'string' && data.did.startsWith('did:') ? data.did : null;
+    if (did) {
+      blueskyHandleDidCache.set(cleanHandle, { did, expiresAt: Date.now() + BLUESKY_DID_CACHE_TTL_MS });
+    }
+    return did;
+  } catch {
+    return null;
+  }
+}
+
+// Extract both clickable #hashtag AND @mention facets with UTF-8 byte offsets required by Bluesky ATProto
+async function buildBlueskyFacets(text: string): Promise<any[]> {
+  const facets: any[] = [...extractBlueskyTagFacets(text)];
+  const mentionRegex = /(^|[^A-Za-z0-9_@.-])(@([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+))/g;
+  const matches: { handle: string; byteStart: number; byteEnd: number }[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = mentionRegex.exec(text)) !== null) {
+    const fullMention = match[2];
+    const handle = match[3].toLowerCase();
+    const charStart = match.index + match[1].length;
+    const charEnd = charStart + fullMention.length;
+    matches.push({
+      handle,
+      byteStart: Buffer.byteLength(text.slice(0, charStart), 'utf8'),
+      byteEnd: Buffer.byteLength(text.slice(0, charEnd), 'utf8')
+    });
+  }
+
+  for (const m of matches) {
+    const did = await resolveBlueskyHandleDid(m.handle);
+    if (did) {
+      facets.push({
+        index: { byteStart: m.byteStart, byteEnd: m.byteEnd },
+        features: [{ $type: 'app.bsky.richtext.facet#mention', did }]
+      });
+    } else {
+      addLog('warn', 'Bluesky Dispatcher', `Could not resolve DID for mention @${m.handle}; posting as plain text.`);
+    }
+  }
+
+  return facets.sort((a, b) => a.index.byteStart - b.index.byteStart);
+}
+
 // Verify a Bluesky post exists live on the ATProto network
 async function verifyBlueskyPostLive(uri: string, service: string, accessJwt?: string) {
   const endpoint = accessJwt
@@ -2601,7 +2987,7 @@ async function publishToBluesky(text: string, checkinId: string, photoUrl?: stri
     uploadedMediaInfo = { bytes: media.bytes, width: media.width, height: media.height };
   }
 
-  const facets = extractBlueskyTagFacets(text);
+  const facets = await buildBlueskyFacets(text);
   const postRecord: Record<string, any> = {
     $type: 'app.bsky.feed.post',
     text,
@@ -3135,7 +3521,7 @@ async function publishBlueskyReply(commentItem: any, replyText: string) {
   }
 
   const session = await createBlueskySession();
-  const facets = extractBlueskyTagFacets(cleanText);
+  const facets = await buildBlueskyFacets(cleanText);
 
   const record: Record<string, any> = {
     $type: 'app.bsky.feed.post',
@@ -5589,6 +5975,20 @@ app.post('/api/agent/run', async (req: Request, res: Response) => {
 });
 
 // POST /api/generate-post (Stage 2: AI copy generation & draft persistence without posting)
+app.get('/api/bluesky/search-brewery', async (req: Request, res: Response) => {
+  try {
+    const name = String(req.query.name || '').trim();
+    if (!name) {
+      res.status(400).json({ success: false, error: 'Missing required query parameter: name' });
+      return;
+    }
+    const account = await findBlueskyBreweryAccount(name);
+    res.json({ success: true, brewery: name, account });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.post('/api/generate-post', async (req: Request, res: Response) => {
   try {
     const { tone, customToneNotes, personality, saveDraft = true, ...rawCheckin } = req.body || {};
@@ -5617,7 +6017,8 @@ app.post('/api/generate-post', async (req: Request, res: Response) => {
           tastingSummary: aiResult.tastingSummary,
           blueskyPost: {
             ...(checkins[idx].blueskyPost || { status: 'draft' }),
-            text: aiResult.blueskyText
+            text: aiResult.blueskyText,
+            breweryMention: aiResult.blueskyBreweryMention || null
           },
           instagramPost: {
             ...(checkins[idx].instagramPost || { status: checkins[idx].photoUrl ? 'draft' : 'skipped', mediaUrl: checkins[idx].photoUrl || null }),
@@ -5643,7 +6044,8 @@ app.post('/api/generate-post', async (req: Request, res: Response) => {
           tastingSummary: aiResult.tastingSummary,
           blueskyPost: {
             status: 'draft',
-            text: aiResult.blueskyText
+            text: aiResult.blueskyText,
+            breweryMention: aiResult.blueskyBreweryMention || null
           },
           instagramPost: checkin.photoUrl
             ? {
