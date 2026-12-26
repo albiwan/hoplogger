@@ -88,7 +88,7 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
     {
       num: 1,
       label: 'Pull Untappd',
-      desc: `Last 5 check-ins (${pulledCount})`,
+      desc: `Last 10 check-ins (${pulledCount})`,
       actionLabel: isPullingStage ? 'Pulling...' : 'Run Stage 1',
       onAction: onRunStageScrape,
       busy: isPullingStage,
@@ -300,7 +300,7 @@ export const AgentRunner: React.FC<AgentRunnerProps> = ({
             Untappd to Social Publisher
           </h2>
           <p className="text-xs sm:text-sm text-stone-400 leading-relaxed">
-            Recent check-ins always show @{untappdUser}'s last 5 Untappd check-ins to inspect and draft, while the automated loop checks{' '}
+            Recent check-ins always show @{untappdUser}'s last 10 Untappd check-ins to inspect and draft, while the automated loop checks{' '}
             {checkFromDate ? (
               <>
                 from today back to <strong className="text-stone-200 font-mono">{checkFromDate}</strong>

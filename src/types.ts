@@ -1,6 +1,9 @@
 export interface UntappdCredentials {
   username: string;
   password?: string;
+  sessionCookie?: string;
+  hasSessionCookie?: boolean;
+  clearSessionCookie?: boolean;
   profileUrl: string;
   displayName?: string;
   autoScrape?: boolean;
@@ -115,6 +118,18 @@ export interface AppCredentials {
   polling: PollingConfig;
 }
 
+export interface BreweryBlueskyMention {
+  handle: string;
+  did: string;
+  displayName: string;
+  description?: string;
+  avatar?: string | null;
+  profileUrl: string;
+  confidence: 'high' | 'medium';
+  score: number;
+  matchedOn: string;
+}
+
 export interface BlueskyPostData {
   text: string;
   status: 'published' | 'queued' | 'draft' | 'failed';
@@ -127,6 +142,7 @@ export interface BlueskyPostData {
   verified?: boolean;
   mode?: string;
   message?: string;
+  breweryMention?: BreweryBlueskyMention | null;
 }
 
 export interface InstagramPostData {
@@ -254,6 +270,33 @@ export interface BeerLookupDetails {
   fetchedAt?: string;
 }
 
+export interface DrinkServingInspection {
+  vesselType:
+    | 'pint'
+    | 'half_pint'
+    | 'third_or_taster'
+    | 'schooner_or_small_glass'
+    | 'can'
+    | 'can_and_glass'
+    | 'bottle'
+    | 'bottle_and_glass'
+    | 'tulip_or_chalice'
+    | 'stemware_or_snifter'
+    | 'flight'
+    | 'growler_or_crowler'
+    | 'other_glass'
+    | 'unclear';
+  servingLabel: string;
+  estimatedSize?: string | null;
+  isPint: boolean;
+  confidence: 'high' | 'medium' | 'low';
+  suggestedTerms: string[];
+  avoidTerms: string[];
+  visualNotes: string;
+  source: 'photo_vision' | 'text_only';
+  inspectedAt: string;
+}
+
 export interface BlueskyCommentItem {
   commentUri: string;
   commentCid: string;
@@ -262,6 +305,9 @@ export interface BlueskyCommentItem {
   rootPostCid: string;
   rootPostUrl?: string;
   rootPostText: string;
+  rootPostPhotoUrl?: string | null;
+  rootPostAltText?: string | null;
+  servingInspection?: DrinkServingInspection | null;
   parentUri: string;
   parentCid: string;
   authorDid: string;
@@ -278,6 +324,7 @@ export interface BlueskyCommentItem {
   beerLookup?: BeerLookupDetails | null;
   status: 'unanswered' | 'draft' | 'replied' | 'failed';
   draftReplyText?: string;
+  tasteReferences?: string[];
   replyUri?: string;
   replyCid?: string;
   replyUrl?: string;
@@ -285,6 +332,44 @@ export interface BlueskyCommentItem {
   repliedAt?: string;
   verified?: boolean;
   errorMessage?: string;
+}
+
+export interface UntappdFavouriteBeer {
+  id: string;
+  beerName: string;
+  brewery: string;
+  style?: string | null;
+  abv?: string | null;
+  rating: number;
+  comment?: string | null;
+  venue?: string | null;
+  checkinDate?: string | null;
+}
+
+export interface UntappdFavouriteBrewery {
+  brewery: string;
+  count: number;
+  avgRating: number;
+  maxRating: number;
+  topBeer: string;
+  topBeerRating: number;
+  styles: string[];
+}
+
+export interface UntappdFavouriteStyle {
+  style: string;
+  count: number;
+  avgRating: number;
+}
+
+export interface UntappdTasteProfile {
+  totalCheckins: number;
+  ratedCheckins: number;
+  highestRatedBeers: UntappdFavouriteBeer[];
+  favouriteBreweries: UntappdFavouriteBrewery[];
+  preferredStyles: UntappdFavouriteStyle[];
+  updatedAt: string;
+  sourceSummary: string;
 }
 
 export interface AgentLog {
@@ -345,8 +430,10 @@ export interface DiscoveredBlueskyPost {
   style?: string | null;
   venue?: string | null;
   research?: BeerLookupDetails | null;
+  servingInspection?: DrinkServingInspection | null;
   status: 'new' | 'draft' | 'replied' | 'dismissed' | 'failed';
   draftReplyText?: string;
+  tasteReferences?: string[];
   personality?: string;
   personalityLabel?: string;
   replyUri?: string;
@@ -355,6 +442,7 @@ export interface DiscoveredBlueskyPost {
   replyText?: string;
   repliedAt?: string;
   verified?: boolean;
+  repliedViaSync?: boolean;
   errorMessage?: string;
 }
 
@@ -375,5 +463,6 @@ export interface BlueskyDiscoverState {
   hashtags: DiscoveryHashtag[];
   suggestedHashtags: SuggestedHashtag[];
   posts: DiscoveredBlueskyPost[];
+  repliedHistoryCount?: number;
 }
 
