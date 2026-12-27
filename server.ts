@@ -3275,7 +3275,7 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
               properties: {
                 hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook in British English" },
                 tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in British English and first person" },
-                blueskyText: { type: Type.STRING, description: `Wild, varied British English Bluesky post text strictly under 285 characters, never starting with 'I've just been served', 'I was served', or 'I ordered', referencing where in the world the venue was${breweryBluesky ? `, mentioning @${breweryBluesky.handle}` : ', including hashtags for both the brewery and venue'}` },
+                blueskyText: { type: Type.STRING, description: "Wild, varied British English Bluesky post text strictly under 285 characters, never starting with 'I've just been served', 'I was served', or 'I ordered', referencing where in the world the venue was and including hashtags for both the brewery and venue" },
                 instagramCaption: { type: Type.STRING, description: "Full varied British English Instagram caption with a different opening from Bluesky, referencing where in the world the venue was and including hashtags for both the brewery and venue" },
                 facebookText: { type: Type.STRING, description: "Natural, varied British English Facebook post with a different opening from Bluesky and Instagram, referencing where in the world the venue was and including hashtags for both the brewery and venue" }
               },
@@ -3328,7 +3328,7 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
       addLog(
         'success',
         'AI Copy Generator',
-        `Generated ${tone.label.toLowerCase()} social copy (${chosenAngle.label}${breweryBluesky ? `, tagged @${breweryBluesky.handle}` : ''})${activePersonality ? ` as ${personalityDisplay}` : ''} for '${checkin.beerName}' using ${modelUsedForCopy}`,
+        `Generated ${tone.label.toLowerCase()} social copy (${chosenAngle.label})${activePersonality ? ` as ${personalityDisplay}` : ''} for '${checkin.beerName}' using ${modelUsedForCopy}`,
         {
           model: modelUsedForCopy,
           tone: tone.id,
@@ -4060,315 +4060,6 @@ VENUE_NOTES: <where the venue is in the world and 1 concise phrase about the pub
         });
       }
 
-      const rawText = (searchResponse.text || '').trim();
-      const getField = (label: string): string | null => {
-        const m = rawText.match(new RegExp(`^${label}:\\s*(.+)$`, 'im'));
-        const val = m ? m[1].trim() : '';
-        if (!val || /^(unknown|not publicly listed|none|n\/a)$/i.test(val)) return null;
-        return val;
-      };
-
-      hopProfile = getField('HOP_PROFILE') || hopProfile;
-      beerNotes = getField('BEER_NOTES') || beerNotes;
-      breweryNotes = getField('BREWERY_NOTES') || breweryNotes;
-      venueNotes = getField('VENUE_NOTES') || venueNotes;
-      resolvedStyle = resolvedStyle && resolvedStyle !== 'Craft Beer' ? resolvedStyle : (getField('STYLE') || resolvedStyle);
-      resolvedAbv = resolvedAbv && resolvedAbv !== 'N/A' ? resolvedAbv : (getField('ABV') || resolvedAbv);
-      resolvedIbu = resolvedIbu || getField('IBU');
-      if (!resolvedVenueLocation && venueNotes) {
-        resolvedVenueLocation = venueNotes;
-      }
-
-      const chunks = searchResponse.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-      const groundedSources = chunks
-        .filter((ch: any) => ch?.web?.uri)
-        .slice(0, 4)
-        .map((ch: any) => ({
-          title: String(ch.web.title || ch.web.uri),
-          uri: String(ch.web.uri)
-        }));
-      sources = [...sources, ...groundedSources];
-    } catch (err: any) {
-      addLog('warn', 'Beer Lookup', `Google Search grounding lookup fell back to Untappd metadata for ${beerName}: ${err.message}`);
-    }
-  }
-
-  const lookupResult = {
-    beerName: beerName || 'Craft Beer',
-    brewery: brewery || 'Independent Brewery',
-    venue: venue || null,
-    venueLocation: resolvedVenueLocation,
-    style: resolvedStyle,
-    abv: resolvedAbv,
-    ibu: resolvedIbu,
-    hopProfile,
-    beerNotes,
-    breweryNotes,
-    venueNotes,
-    sources,
-    fetchedAt: new Date().toISOString()
-  };
-
-  beerLookupCache.set(cacheKey, lookupResult);
-  addLog('info', 'Beer Lookup', `Looked up ${lookupResult.beerName} (${lookupResult.brewery})${hopProfile ? ' with hop/flavour profile' : ''}.`, {
-    beerName: lookupResult.beerName,
-    brewery: lookupResult.brewery,
-    venue: lookupResult.venue,
-    sourcesCount: sources.length
-  });
-
-  return lookupResult;
-}
-
-interface DrinkServingInspection {
-  vesselType:
-    | 'pint'
-    | 'half_pint'
-    | 'third_or_taster'
-    | 'schooner_or_small_glass'
-    | 'can'
-    | 'can_and_glass'
-    | 'bottle'
-    | 'bottle_and_glass'
-    | 'tulip_or_chalice'
-    | 'stemware_or_snifter'
-    | 'flight'
-    | 'growler_or_crowler'
-    | 'other_glass'
-    | 'unclear';
-  servingLabel: string;
-  estimatedSize?: string | null;
-  isPint: boolean;
-  confidence: 'high' | 'medium' | 'low';
-  suggestedTerms: string[];
-  avoidTerms: string[];
-  visualNotes: string;
-  source: 'photo_vision' | 'text_only';
-  inspectedAt: string;
-}
-
-const servingInspectionCache = new Map<string, { inspection: DrinkServingInspection; expiresAt: number }>();
-const SERVING_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-
-function getDefaultServingTerms(vesselType: DrinkServingInspection['vesselType']): { suggested: string[]; fallbackNoun: string } {
-  switch (vesselType) {
-    case 'pint':
-      return { suggested: ['pint', 'pour', 'glass', 'drop'], fallbackNoun: 'pint' };
-    case 'half_pint':
-      return { suggested: ['half', 'half pint', 'glass', 'pour'], fallbackNoun: 'half' };
-    case 'third_or_taster':
-      return { suggested: ['third', 'taster', 'small pour', 'drop'], fallbackNoun: 'taster' };
-    case 'schooner_or_small_glass':
-      return { suggested: ['schooner', 'glass', 'pour', 'drop'], fallbackNoun: 'glass' };
-    case 'can':
-      return { suggested: ['can', 'tin', 'crack', 'beer'], fallbackNoun: 'can' };
-    case 'can_and_glass':
-      return { suggested: ['can', 'pour', 'glass', 'drop'], fallbackNoun: 'can' };
-    case 'bottle':
-      return { suggested: ['bottle', 'pour', 'beer', 'drop'], fallbackNoun: 'bottle' };
-    case 'bottle_and_glass':
-      return { suggested: ['bottle', 'glass', 'pour', 'drop'], fallbackNoun: 'bottle' };
-    case 'tulip_or_chalice':
-      return { suggested: ['glass', 'chalice', 'tulip', 'pour'], fallbackNoun: 'glass' };
-    case 'stemware_or_snifter':
-      return { suggested: ['glass', 'pour', 'snifter', 'drop'], fallbackNoun: 'glass' };
-    case 'flight':
-      return { suggested: ['flight', 'tasters', 'paddle', 'line-up'], fallbackNoun: 'flight' };
-    case 'growler_or_crowler':
-      return { suggested: ['growler', 'crowler', 'pour', 'fill'], fallbackNoun: 'pour' };
-    case 'other_glass':
-      return { suggested: ['glass', 'pour', 'drop', 'beer'], fallbackNoun: 'glass' };
-    default:
-      return { suggested: ['pour', 'glass', 'drop', 'beer'], fallbackNoun: 'pour' };
-  }
-}
-
-function inferServingFromText(postText?: string, altText?: string | null): DrinkServingInspection {
-  const combined = `${postText || ''} ${altText || ''}`.toLowerCase();
-  const nowIso = new Date().toISOString();
-  const make = (
-    vesselType: DrinkServingInspection['vesselType'],
-    servingLabel: string,
-    isPint: boolean,
-    estimatedSize: string | null,
-    confidence: 'high' | 'medium' | 'low',
-    visualNotes: string
-  ): DrinkServingInspection => {
-    const terms = getDefaultServingTerms(vesselType);
-    return {
-      vesselType,
-      servingLabel,
-      estimatedSize,
-      isPint,
-      confidence,
-      suggestedTerms: terms.suggested,
-      avoidTerms: isPint ? [] : ['pint'],
-      visualNotes,
-      source: 'text_only',
-      inspectedAt: nowIso
-    };
-  };
-
-  const sizeMatch = combined.match(/\b(190|200|250|284|330|355|375|440|473|500|568|660|750)\s*ml\b/i);
-  const mlSize = sizeMatch ? `${sizeMatch[1]}ml` : null;
-
-  if (/\b(flight|paddle|tasting board|tasters)\b/i.test(combined)) {
-    return make('flight', 'tasting flight', false, null, 'medium', 'Text mentions a flight or tasters rather than a pint.');
-  }
-  if (/\b(half\s*-?\s*pint|half of)\b/i.test(combined)) {
-    return make('half_pint', 'half pint', false, mlSize || 'half pint (284ml)', 'medium', 'Text mentions a half pint.');
-  }
-  if (/\b(third\s+of\s+a\s+pint|third\s+pint|1\/3\s*pint|taster)\b/i.test(combined)) {
-    return make('third_or_taster', 'third / taster', false, mlSize || 'third (190ml)', 'medium', 'Text mentions a third or taster.');
-  }
-  if (/\bschooner\b/i.test(combined)) {
-    return make('schooner_or_small_glass', 'schooner', false, mlSize || '2/3 pint', 'medium', 'Text mentions a schooner.');
-  }
-  if (/\b(440\s*ml\s*can|330\s*ml\s*can|500\s*ml\s*can|can of|from a can|tallboy|tinny|tin of|cracking open a can)\b/i.test(combined)) {
-    return make('can', mlSize ? `${mlSize} can` : 'can', false, mlSize, 'medium', 'Text mentions a can.');
-  }
-  if (/\b(bottle of|bottled|750\s*ml|330\s*ml\s*bottle|500\s*ml\s*bottle|stubby)\b/i.test(combined)) {
-    return make('bottle', mlSize ? `${mlSize} bottle` : 'bottle', false, mlSize, 'medium', 'Text mentions a bottle.');
-  }
-  if (/\b(chalice|goblet|tulip|snifter|teku|stemmed glass)\b/i.test(combined)) {
-    return make('tulip_or_chalice', 'stemmed glass / chalice', false, mlSize, 'medium', 'Text mentions stemmed glassware rather than a pint.');
-  }
-  if (/\b(growler|crowler)\b/i.test(combined)) {
-    return make('growler_or_crowler', 'growler / crowler', false, mlSize, 'medium', 'Text mentions a growler or crowler.');
-  }
-  if (/\b(pint of|a pint|proper pint|full pint|568\s*ml)\b/i.test(combined) && !/\b(half|third|quarter|2\/3|1\/3|1\/2)\s*-?\s*pint\b/i.test(combined)) {
-    return make('pint', 'pint', true, '568ml (1 pint)', 'medium', 'Text explicitly mentions a pint.');
-  }
-
-  return make(
-    'unclear',
-    mlSize ? `${mlSize} serving` : 'unclear serving (do not assume a pint)',
-    false,
-    mlSize,
-    'low',
-    'No photo available to confirm the container or glass size — avoid assuming it is a pint.'
-  );
-}
-
-async function fetchImageInlinePart(photoUrl: string): Promise<{ mimeType: string; data: string } | null> {
-  const safeUrl = sanitizeHttpUrl(photoUrl);
-  if (!safeUrl) return null;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    const res = await fetch(safeUrl, {
-      signal: controller.signal,
-      headers: { Accept: 'image/*' }
-    });
-    if (!res.ok) return null;
-    const rawMime = (res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
-    const mimeType = /^image\/(jpeg|jpg|png|webp|gif)$/.test(rawMime)
-      ? (rawMime === 'image/jpg' ? 'image/jpeg' : rawMime)
-      : 'image/jpeg';
-    const arrBuf = await res.arrayBuffer();
-    if (arrBuf.byteLength === 0 || arrBuf.byteLength > 4 * 1024 * 1024) return null;
-    return {
-      mimeType,
-      data: Buffer.from(arrBuf).toString('base64')
-    };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function inspectDrinkServingFromPhoto(
-  photoUrl?: string | null,
-  postText?: string,
-  altText?: string | null,
-  options?: { forceRefresh?: boolean }
-): Promise<DrinkServingInspection> {
-  const safeUrl = sanitizeHttpUrl(photoUrl || '');
-  if (!safeUrl) {
-    return inferServingFromText(postText, altText);
-  }
-
-  if (!options?.forceRefresh) {
-    const cached = servingInspectionCache.get(safeUrl);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.inspection;
-    }
-  }
-
-  const imagePart = await fetchImageInlinePart(safeUrl);
-  if (!imagePart) {
-    return inferServingFromText(postText, altText);
-  }
-
-  const validVesselTypes: DrinkServingInspection['vesselType'][] = [
-    'pint',
-    'half_pint',
-    'third_or_taster',
-    'schooner_or_small_glass',
-    'can',
-    'can_and_glass',
-    'bottle',
-    'bottle_and_glass',
-    'tulip_or_chalice',
-    'stemware_or_snifter',
-    'flight',
-    'growler_or_crowler',
-    'other_glass',
-    'unclear'
-  ];
-
-  const modelsToTry = [PRIMARY_TEXT_MODEL, FALLBACK_TEXT_MODEL];
-  for (const modelCandidate of modelsToTry) {
-    try {
-      const response = await ai.models.generateContent({
-        model: modelCandidate,
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                inlineData: {
-                  mimeType: imagePart.mimeType,
-                  data: imagePart.data
-                }
-              },
-              {
-                text: [
-                  'Inspect this beer photo carefully to identify what container and/or glass size the drink is served in.',
-                  'CRITICAL: Do NOT assume it is a UK pint (568ml)! Many craft beers are in cans (330ml, 440ml, 500ml), bottles (330ml, 500ml, 750ml), half pints, thirds/tasters, schooners (2/3 pint), flights, or stemmed Belgian tulips/chalices/snifters/Teku glasses.',
-                  postText ? `Post text for context: "${String(postText).slice(0, 320)}"` : '',
-                  altText ? `Image alt text: "${String(altText).slice(0, 200)}"` : '',
-                  'Choose the exact vesselType from: pint, half_pint, third_or_taster, schooner_or_small_glass, can, can_and_glass, bottle, bottle_and_glass, tulip_or_chalice, stemware_or_snifter, flight, growler_or_crowler, other_glass, unclear.',
-                  'Set isPint to true ONLY if it is clearly a full pint glass (~568ml / 16oz+ nonic/straight/handled pint) or the text confirms a full pint without showing a smaller glass/can/bottle.',
-                  'Include printed volume (e.g. "440ml", "330ml", "500ml", "750ml") in servingLabel and estimatedSize if visible on a can/bottle or clearly identifiable.',
-                  'Return a concise British English servingLabel (e.g. "440ml can", "can & stemmed glass", "330ml bottle", "half pint", "Belgian chalice", "tasting flight", "pint") and a short 1-sentence visualNotes.'
-                ]
-                  .filter(Boolean)
-                  .join('\n')
-              }
-            ]
-          }
-        ],
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              vesselType: { type: Type.STRING, enum: validVesselTypes },
-              servingLabel: { type: Type.STRING },
-              estimatedSize: { type: Type.STRING },
-              isPint: { type: Type.BOOLEAN },
-              confidence: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
-              visualNotes: { type: Type.STRING }
-            },
-            required: ['vesselType', 'servingLabel', 'isPint', 'confidence', 'visualNotes']
-          }
-        }
-      });
-
       const parsed = JSON.parse((response.text ?? '{}').trim());
       const vesselType = validVesselTypes.includes(parsed.vesselType) ? parsed.vesselType : 'unclear';
       const isPint = Boolean(parsed.isPint) && vesselType === 'pint';
@@ -4475,14 +4166,6 @@ async function generateBlueskyCommentReply(params: {
     text: `${params.rootPostText} ${params.commentText}`
   });
 
-  const servingInspection =
-    params.servingInspection ??
-    (await inspectDrinkServingFromPhoto(
-      params.rootPostPhotoUrl || params.matchedCheckin?.photoUrl || null,
-      params.rootPostText,
-      params.rootPostAltText || null
-    ));
-
   const prompt = `Someone replied to my Bluesky beer check-in post (@${ourHandle}) and I want to reply warmly and naturally.
 
 Thread So Far:
@@ -4527,7 +4210,7 @@ REPLY RULES:
           contents: prompt,
           config: {
             systemInstruction:
-              'You are me replying to friends and fellow beer drinkers on my own Bluesky account (@hoplogger.bsky.social). Always write in warm, conversational British English in the first person ("I", "my"). Do NOT assume every drink is a pint — match the exact container/size inspected from the photo (can, bottle, half, third, schooner, flight, stemmed glass, or pint). Directly answer comments using accurate check-in notes, hop profiles, brewery, and venue facts without ever inventing unverified details or exceeding 275 characters.',
+              'You are me replying to friends and fellow beer drinkers on my own Bluesky account (@hoplogger.bsky.social). Always write in warm, conversational British English in the first person ("I", "my"). Directly answer comments using accurate check-in notes, hop profiles, brewery, and venue facts without ever inventing unverified details or exceeding 275 characters.',
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             responseMimeType: 'application/json',
             responseSchema: {
@@ -4535,11 +4218,11 @@ REPLY RULES:
               properties: {
                 replyText: {
                   type: Type.STRING,
-                  description: 'Conversational first-person British English Bluesky reply strictly under 275 characters, accurately naming the container/serving size rather than defaulting to pint.'
+                  description: 'Conversational first-person British English Bluesky reply strictly under 275 characters.'
                 },
                 reasoning: {
                   type: Type.STRING,
-                  description: 'Brief note on which check-in or beer/hop/brewery/venue/serving details were referenced.'
+                  description: 'Brief note on which check-in or beer/hop/brewery/venue details were referenced.'
                 }
               },
               required: ['replyText']
@@ -4563,12 +4246,13 @@ REPLY RULES:
       if (replyText.length > 295) {
         replyText = `${replyText.slice(0, 292).trim()}...`;
       }
+
       const matchedTasteRefs = detectMentionedUntappdFavourites(replyText, tasteMatch);
+
       return {
         replyText,
         reasoning: String(parsed.reasoning || '').trim(),
-        tasteReferences: matchedTasteRefs,
-        servingInspection
+        tasteReferences: matchedTasteRefs
       };
     } catch (error: any) {
       lastError = error;
@@ -4884,7 +4568,6 @@ async function monitorBlueskyComments(options?: {
 
               let draftReplyText = existing?.draftReplyText || '';
               let tasteReferences: string[] = Array.isArray(existing?.tasteReferences) ? existing.tasteReferences : [];
-              let servingInspection: DrinkServingInspection | null = existing?.servingInspection || null;
               if (!draftReplyText && generateDrafts) {
                 servingInspection = await inspectDrinkServingFromPhoto(
                   rootPostPhotoUrl,
@@ -4905,7 +4588,6 @@ async function monitorBlueskyComments(options?: {
                 });
                 draftReplyText = generated.replyText;
                 tasteReferences = generated.tasteReferences || [];
-                servingInspection = generated.servingInspection || servingInspection;
                 draftedCount++;
               }
 
@@ -6192,15 +5874,8 @@ async function researchDiscoveredBeer(post: any) {
 async function generateDiscoverReplyDraft(
   post: any,
   research: any,
-  personalityOverride?: string,
-  servingInspectionOverride?: DrinkServingInspection | null
-): Promise<{
-  text: string;
-  personality: string;
-  personalityLabel: string;
-  tasteReferences: string[];
-  servingInspection: DrinkServingInspection;
-}> {
+  personalityOverride?: string
+): Promise<{ text: string; personality: string; personalityLabel: string; tasteReferences: string[] }> {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('Gemini API key is not configured on the server.');
   }
@@ -6210,11 +5885,6 @@ async function generateDiscoverReplyDraft(
     ? personalityOverride
     : (post.personality || state.settings.defaultPersonality || 'none');
   const activePersonality = resolvePersonality(rawPersonalityId);
-
-  const servingInspection =
-    servingInspectionOverride ??
-    post.servingInspection ??
-    (await inspectDrinkServingFromPhoto(post.photoUrl, post.text, post.altText));
 
   const tasteProfile = await buildUntappdTasteProfile({ refreshLive: true });
   const tasteMatch = selectRelevantUntappdFavourites(tasteProfile, {
@@ -6231,7 +5901,7 @@ async function generateDiscoverReplyDraft(
     'Hard rules: Strictly 1 to 2 short sentences and MAXIMUM 260 characters total so it always fits comfortably inside Bluesky\'s 300-character limit.',
     'Reference something specific from their post AND an accurate detail from the beer research (such as hop profile, style characteristic, brewery, or venue) so it sounds genuinely informed.',
     'When it flows naturally, also draw on my Untappd history provided in the input by mentioning ONE beer or brewery I genuinely rated highly (especially from the same brewery or a similar style). ONLY reference beers, breweries, and ratings present in untappdFavourites — never invent beers or ratings!',
-    'Do NOT be sycophantic, robotic, salesy, or mention AI/researching. Do NOT add hashtags unless completely natural (prefer 0 hashtags). Do NOT invent facts not present in the post, research notes, servingInspection, or untappdFavourites. Plain text only, no surrounding quotation marks.'
+    'Do NOT be sycophantic, robotic, salesy, or mention AI/researching. Do NOT add hashtags unless completely natural (prefer 0 hashtags). Do NOT invent facts not present in the post, research notes, or untappdFavourites. Plain text only, no surrounding quotation marks.'
   ];
 
   if (activePersonality) {
@@ -6256,15 +5926,6 @@ async function generateDiscoverReplyDraft(
           authorDisplayName: post.authorDisplayName || post.authorHandle,
           theirPost: String(post.text || '').slice(0, 450),
           imageAltText: post.altText ? String(post.altText).slice(0, 180) : null,
-          servingInspection: {
-            vesselType: servingInspection.vesselType,
-            servingLabel: servingInspection.servingLabel,
-            estimatedSize: servingInspection.estimatedSize,
-            isPint: servingInspection.isPint,
-            suggestedTerms: servingInspection.suggestedTerms,
-            avoidTerms: servingInspection.avoidTerms,
-            visualNotes: servingInspection.visualNotes
-          },
           beerResearch: research || {
             beerName: post.beerName,
             brewery: post.brewery,
@@ -6311,8 +5972,7 @@ async function generateDiscoverReplyDraft(
     text: replyText,
     personality: activePersonality?.id || 'none',
     personalityLabel: activePersonality?.name || 'None (Standard Voice)',
-    tasteReferences: matchedTasteRefs,
-    servingInspection
+    tasteReferences: matchedTasteRefs
   };
 }
 

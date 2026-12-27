@@ -450,16 +450,6 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
                 className="w-full flex-1 bg-stone-900 border border-stone-700 rounded-lg p-3 text-sm text-stone-100 placeholder-stone-500 leading-relaxed focus:outline-none focus:border-blue-400 resize-y"
               />
 
-              {post.servingInspection && post.servingInspection.vesselType !== 'unclear' && (
-                <p className="text-xs text-stone-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                  <Beer className="w-3.5 h-3.5 shrink-0 text-blue-400" />
-                  <span>
-                    Serving spotted: <span className="text-stone-200">{post.servingInspection.servingLabel}</span>
-                    {post.servingInspection.source === 'photo_vision' ? ' (from photo)' : ''}
-                  </span>
-                </p>
-              )}
-
               {post.tasteReferences && post.tasteReferences.length > 0 && (
                 <p className="text-xs text-amber-300/90 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                   <Star className="w-3.5 h-3.5 shrink-0 fill-amber-400 text-amber-400" />
