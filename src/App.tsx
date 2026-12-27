@@ -570,6 +570,7 @@ export default function App() {
           blueskyPost: {
             status: checkin.blueskyPost?.status || 'draft',
             text: data.result.blueskyText,
+            breweryMention: data.result.blueskyBreweryMention || null,
           },
           instagramPost: {
             status: checkin.instagramPost?.status || (checkin.photoUrl ? 'draft' : 'skipped'),

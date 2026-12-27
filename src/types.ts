@@ -115,6 +115,18 @@ export interface AppCredentials {
   polling: PollingConfig;
 }
 
+export interface BreweryBlueskyMention {
+  handle: string;
+  did: string;
+  displayName: string;
+  description?: string;
+  avatar?: string | null;
+  profileUrl: string;
+  confidence: 'high' | 'medium';
+  score: number;
+  matchedOn: string;
+}
+
 export interface BlueskyPostData {
   text: string;
   status: 'published' | 'queued' | 'draft' | 'failed';
@@ -127,6 +139,7 @@ export interface BlueskyPostData {
   verified?: boolean;
   mode?: string;
   message?: string;
+  breweryMention?: BreweryBlueskyMention | null;
 }
 
 export interface InstagramPostData {
