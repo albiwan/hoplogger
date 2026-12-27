@@ -10,9 +10,10 @@ import {
   Sparkles,
   Beer,
   MapPin,
-  AlertCircle
+  AlertCircle,
+  Star
 } from 'lucide-react';
-import { BlueskyCommentItem } from '../types';
+import { BlueskyCommentItem, UntappdTasteProfile } from '../types';
 
 interface BlueskyCommentsPanelProps {
   comments: BlueskyCommentItem[];
@@ -45,6 +46,29 @@ export const BlueskyCommentsPanel: React.FC<BlueskyCommentsPanelProps> = ({
   onUpdateMonitorSettings,
 }) => {
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
+  const [tasteProfile, setTasteProfile] = useState<UntappdTasteProfile | null>(null);
+  const [isRefreshingTaste, setIsRefreshingTaste] = useState(false);
+
+  const loadTasteProfile = async (forceRefresh = false) => {
+    setIsRefreshingTaste(true);
+    try {
+      const res = await fetch(`/api/untappd/taste-profile${forceRefresh ? '?refresh=true' : ''}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.profile) {
+          setTasteProfile(data.profile);
+        }
+      }
+    } catch {
+      // Non-fatal
+    } finally {
+      setIsRefreshingTaste(false);
+    }
+  };
+
+  useEffect(() => {
+    loadTasteProfile(false);
+  }, []);
 
   useEffect(() => {
     setDraftEdits((prev) => {
@@ -156,6 +180,56 @@ export const BlueskyCommentsPanel: React.FC<BlueskyCommentsPanelProps> = ({
           </span>
         )}
       </div>
+
+      {/* Untappd Taste Profile Summary */}
+      {tasteProfile && (tasteProfile.highestRatedBeers.length > 0 || tasteProfile.favouriteBreweries.length > 0) && (
+        <div className="bg-amber-950/15 border border-amber-800/35 rounded-xl px-4 py-3 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-amber-300 flex items-center gap-1.5">
+              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+              <span>Untappd Favourites Used in Replies</span>
+              <span className="text-[11px] font-mono font-normal text-stone-400">
+                ({tasteProfile.ratedCheckins} rated beer{tasteProfile.ratedCheckins === 1 ? '' : 's'})
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => loadTasteProfile(true)}
+              disabled={isRefreshingTaste}
+              className="text-[11px] text-amber-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${isRefreshingTaste ? 'animate-spin' : ''}`} />
+              <span>{isRefreshingTaste ? 'Refreshing...' : 'Refresh Untappd History'}</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-stone-300">
+            <div>
+              <span className="text-stone-400 block mb-1">Highest-Rated Beers</span>
+              <p className="leading-relaxed">
+                {tasteProfile.highestRatedBeers.slice(0, 4).map((b, idx) => (
+                  <span key={b.id}>
+                    {idx > 0 && <span className="text-stone-600"> · </span>}
+                    <strong className="text-stone-100">{b.beerName}</strong>{' '}
+                    <span className="text-stone-400">({b.brewery}, {b.rating}/5)</span>
+                  </span>
+                ))}
+              </p>
+            </div>
+            <div>
+              <span className="text-stone-400 block mb-1">Favourite Breweries</span>
+              <p className="leading-relaxed">
+                {tasteProfile.favouriteBreweries.slice(0, 4).map((br, idx) => (
+                  <span key={br.brewery}>
+                    {idx > 0 && <span className="text-stone-600"> · </span>}
+                    <strong className="text-stone-100">{br.brewery}</strong>{' '}
+                    <span className="text-stone-400">(avg {br.avgRating}/5)</span>
+                  </span>
+                ))}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Comment Threads List */}
       {comments.length === 0 ? (
@@ -368,6 +442,13 @@ export const BlueskyCommentsPanel: React.FC<BlueskyCommentsPanelProps> = ({
                         : 'border-stone-800 focus:border-blue-400'
                     }`}
                   />
+
+                  {item.tasteReferences && item.tasteReferences.length > 0 && (
+                    <p className="text-[11px] text-amber-300/90 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <Star className="w-3 h-3 shrink-0 fill-amber-400 text-amber-400" />
+                      <span>From your Untappd favourites: {item.tasteReferences.join(' · ')}</span>
+                    </p>
+                  )}
 
                   {item.errorMessage && (
                     <p className="text-xs text-rose-400">{item.errorMessage}</p>

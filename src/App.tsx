@@ -605,8 +605,8 @@ export default function App() {
     }
   };
 
-  // Stage 3 Standalone: Publish reviewed Bluesky draft (including attached check-in image)
-  const handlePublishBluesky = async (text: string, checkinId: string) => {
+  // Stage 3 Standalone: Publish reviewed Bluesky draft (including optional explicit repost override)
+  const handlePublishBluesky = async (text: string, checkinId: string, allowRepost = false) => {
     setIsPublishing(true);
     try {
       const sourceCheckin =
@@ -621,7 +621,8 @@ export default function App() {
           text,
           checkinId,
           photoUrl: sourceCheckin?.photoUrl ?? null,
-          checkin: sourceCheckin
+          checkin: sourceCheckin,
+          allowRepost
         }),
       });
       const data = await res.json();
@@ -630,7 +631,9 @@ export default function App() {
         const hasImg = Boolean(data.result?.hasImage);
         const isVerified = Boolean(data.result?.verified);
         showToast(
-          `Stage 3: Published to Bluesky${hasImg ? ' with photo' : ''}${isVerified ? ' (verified live)' : ''}!`
+          data.repostOverride
+            ? `Reposted new Bluesky post (override)${hasImg ? ' with photo' : ''}${isVerified ? ' (verified live)' : ''}!`
+            : `Stage 3: Published to Bluesky${hasImg ? ' with photo' : ''}${isVerified ? ' (verified live)' : ''}!`
         );
         const applyBlueskyPublish = (c: Checkin): Checkin =>
           c.id !== checkinId
@@ -1105,6 +1108,13 @@ export default function App() {
         );
         showToast('Researched beer and updated your review draft!');
       } else {
+        if (data.post) {
+          setDiscoverState((prev) =>
+            prev
+              ? { ...prev, posts: prev.posts.map((p) => (p.uri === uri ? data.post : p)) }
+              : prev
+          );
+        }
         showToast(`Research & draft failed: ${data.error || 'Unknown error'}`, 'error');
       }
     } catch (err: any) {
