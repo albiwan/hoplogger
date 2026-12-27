@@ -32,6 +32,7 @@ const DELETION_REQUESTS_FILE = path.join(DATA_DIR, 'deletion_requests.json');
 const BLUESKY_REPLIES_FILE = path.join(DATA_DIR, 'bluesky_replies.json');
 const BLUESKY_DISCOVER_FILE = path.join(DATA_DIR, 'bluesky_discover.json');
 const PERSONALITIES_FILE = path.join(DATA_DIR, 'personalities.json');
+const UNTAPPD_HISTORY_FILE = path.join(DATA_DIR, 'untappd_history.json');
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
@@ -980,6 +981,13 @@ const ai = new GoogleGenAI({
   }
 });
 
+// Primary & Fallback Free Models
+// gemini-3.5-flash-lite provides fast, ultra-low latency generation with active daily free tier quota today.
+// gemini-helium provides secondary model fallback.
+const PRIMARY_TEXT_MODEL = 'gemini-3.5-flash-lite';
+const FALLBACK_TEXT_MODEL = 'gemini-helium';
+
+
 // Date helpers for enforcing "same day or one day before only" schedule window
 function toCalendarDayUTC(date: Date): number {
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
@@ -1559,6 +1567,13 @@ async function scrapeUntappdUser(
       }
     );
 
+    // Persist every newly scraped Untappd check-in into our long-term taste history archive
+    try {
+      recordUntappdHistoryEntries(allParsedEntries.map((entry) => entry.checkin));
+    } catch {
+      // Non-fatal
+    }
+
     return {
       checkin: recentLimit ? (parsedEntries[0]?.checkin || picked.checkin) : picked.checkin,
       checkins: entriesToReturn.map((c) => c.checkin),
@@ -1595,6 +1610,628 @@ async function scrapeUntappdUser(
     inspectedCount: totalInspected,
     eligibleCount: 0
   };
+}
+
+// --- Untappd History & Taste Profile (Highest-Rated Beers, Breweries & Styles) ---
+
+interface UntappdHistoryRecord {
+  id: string;
+  beerName: string;
+  brewery: string;
+  style?: string | null;
+  abv?: string | null;
+  ibu?: string | null;
+  rating: number;
+  venue?: string | null;
+  venueLocation?: string | null;
+  comment?: string | null;
+  beerUrl?: string | null;
+  beerDescription?: string | null;
+  checkinDate?: string | null;
+  source?: string;
+}
+
+interface UntappdFavouriteBeer {
+  id: string;
+  beerName: string;
+  brewery: string;
+  style?: string | null;
+  abv?: string | null;
+  rating: number;
+  comment?: string | null;
+  venue?: string | null;
+  checkinDate?: string | null;
+}
+
+interface UntappdFavouriteBrewery {
+  brewery: string;
+  count: number;
+  avgRating: number;
+  maxRating: number;
+  topBeer: string;
+  topBeerRating: number;
+  styles: string[];
+}
+
+interface UntappdFavouriteStyle {
+  style: string;
+  count: number;
+  avgRating: number;
+}
+
+interface UntappdTasteProfile {
+  totalCheckins: number;
+  ratedCheckins: number;
+  highestRatedBeers: UntappdFavouriteBeer[];
+  favouriteBreweries: UntappdFavouriteBrewery[];
+  preferredStyles: UntappdFavouriteStyle[];
+  updatedAt: string;
+  sourceSummary: string;
+}
+
+const GENERIC_BREWERY_REGEX = /^(independent brewery|unknown|unknown brewery|n\/a)$/i;
+const GENERIC_STYLE_REGEX = /^(craft beer|beer|unknown|n\/a)$/i;
+const GENERIC_BEER_REGEX = /^(untappd craft pour|craft beer|unknown|n\/a)$/i;
+
+let lastUntappdTasteRefreshAt = 0;
+const UNTAPPD_TASTE_REFRESH_TTL_MS = 30 * 60 * 1000;
+
+function normalizeHistoryKey(val: unknown): string {
+  return String(val || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function getUntappdHistory(): UntappdHistoryRecord[] {
+  if (!fs.existsSync(UNTAPPD_HISTORY_FILE)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(UNTAPPD_HISTORY_FILE, 'utf-8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveUntappdHistory(records: UntappdHistoryRecord[]) {
+  const sorted = [...records]
+    .sort((a, b) => {
+      const bt = b.checkinDate ? new Date(b.checkinDate).getTime() : 0;
+      const at = a.checkinDate ? new Date(a.checkinDate).getTime() : 0;
+      return (Number.isFinite(bt) ? bt : 0) - (Number.isFinite(at) ? at : 0);
+    })
+    .slice(0, 1000);
+  fs.writeFileSync(UNTAPPD_HISTORY_FILE, JSON.stringify(sorted, null, 2), 'utf-8');
+}
+
+function toHistoryRecord(raw: any, fallbackSource = 'archive'): UntappdHistoryRecord | null {
+  if (!raw) return null;
+  const beerName = String(raw.beerName || '').trim();
+  const brewery = String(raw.brewery || '').trim();
+  if (!beerName || GENERIC_BEER_REGEX.test(beerName)) return null;
+
+  const rawRating = Number(raw.rating);
+  const rating = Number.isFinite(rawRating) && rawRating > 0 ? Math.round(rawRating * 100) / 100 : 0;
+  const rawId = String(raw.id || '').trim();
+  const dateStr = raw.checkinDate ? String(raw.checkinDate).trim() : null;
+  const id = rawId || `${normalizeHistoryKey(beerName)}-${normalizeHistoryKey(brewery)}-${dateStr || 'undated'}`;
+
+  const cleanStyle = typeof raw.style === 'string' && raw.style.trim() && !GENERIC_STYLE_REGEX.test(raw.style.trim())
+    ? raw.style.trim()
+    : null;
+  const cleanAbv = typeof raw.abv === 'string' && raw.abv.trim() && raw.abv.trim().toUpperCase() !== 'N/A'
+    ? raw.abv.trim()
+    : null;
+  const cleanComment = typeof raw.comment === 'string' && raw.comment.trim() && !/^checked in on untappd\.?$/i.test(raw.comment.trim())
+    ? raw.comment.trim()
+    : null;
+
+  return {
+    id,
+    beerName,
+    brewery: brewery || 'Independent Brewery',
+    style: cleanStyle,
+    abv: cleanAbv,
+    ibu: raw.ibu ? String(raw.ibu).trim() : null,
+    rating,
+    venue: raw.venue ? String(raw.venue).trim() : null,
+    venueLocation: raw.venueLocation ? String(raw.venueLocation).trim() : null,
+    comment: cleanComment,
+    beerUrl: raw.beerUrl ? String(raw.beerUrl).trim() : null,
+    beerDescription: raw.beerDescription ? String(raw.beerDescription).trim() : null,
+    checkinDate: dateStr,
+    source: raw.source || fallbackSource
+  };
+}
+
+function recordUntappdHistoryEntries(entries: any[], fallbackSource = 'untappd_scrape'): UntappdHistoryRecord[] {
+  const existing = getUntappdHistory();
+  const byId = new Map<string, UntappdHistoryRecord>();
+
+  for (const rec of existing) {
+    if (rec?.id) byId.set(String(rec.id), rec);
+  }
+
+  let changed = false;
+  for (const raw of entries) {
+    const incoming = toHistoryRecord(raw, fallbackSource);
+    if (!incoming) continue;
+    const prev = byId.get(incoming.id);
+    if (!prev) {
+      byId.set(incoming.id, incoming);
+      changed = true;
+    } else {
+      const merged: UntappdHistoryRecord = {
+        ...prev,
+        beerName: incoming.beerName || prev.beerName,
+        brewery: !GENERIC_BREWERY_REGEX.test(incoming.brewery) ? incoming.brewery : prev.brewery,
+        style: incoming.style || prev.style || null,
+        abv: incoming.abv || prev.abv || null,
+        ibu: incoming.ibu || prev.ibu || null,
+        rating: incoming.rating > 0 ? incoming.rating : prev.rating,
+        venue: incoming.venue || prev.venue || null,
+        venueLocation: incoming.venueLocation || prev.venueLocation || null,
+        comment: incoming.comment || prev.comment || null,
+        beerUrl: incoming.beerUrl || prev.beerUrl || null,
+        beerDescription: incoming.beerDescription || prev.beerDescription || null,
+        checkinDate: incoming.checkinDate || prev.checkinDate || null,
+        source: prev.source || incoming.source
+      };
+      if (JSON.stringify(merged) !== JSON.stringify(prev)) {
+        byId.set(incoming.id, merged);
+        changed = true;
+      }
+    }
+  }
+
+  const all = Array.from(byId.values());
+  if (changed || !fs.existsSync(UNTAPPD_HISTORY_FILE)) {
+    saveUntappdHistory(all);
+  }
+  return all;
+}
+
+function seedAndLoadUntappdHistory(): UntappdHistoryRecord[] {
+  const localCheckins = getCheckins();
+  const postedState = getPostedCheckins();
+  const postedHistory = Array.isArray(postedState?.history) ? postedState.history : [];
+  return recordUntappdHistoryEntries(
+    [...localCheckins, ...postedHistory],
+    'local_archive'
+  );
+}
+
+async function refreshUntappdPublicTasteHistory(force = false): Promise<{ added: number; total: number }> {
+  const now = Date.now();
+  const seeded = seedAndLoadUntappdHistory();
+  if (!force && lastUntappdTasteRefreshAt > 0 && now - lastUntappdTasteRefreshAt < UNTAPPD_TASTE_REFRESH_TTL_MS) {
+    return { added: 0, total: seeded.length };
+  }
+  lastUntappdTasteRefreshAt = now;
+
+  const creds = getCredentials();
+  const username = String(creds.untappd?.username || 'Albiwan').trim().replace(/^@/, '');
+  if (!username) return { added: 0, total: seeded.length };
+
+  const prevCount = seeded.length;
+  const collected: any[] = [];
+
+  // 1) Fetch public Untappd profile feed (always captures latest visible rated check-ins)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const res = await fetch(`https://untappd.com/user/${encodeURIComponent(username)}`, {
+      headers: UNTAPPD_HEADERS,
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const html = await res.text();
+      if (html.includes('id="main-stream"')) {
+        const $ = cheerio.load(html);
+        const items = $('#main-stream > .item[data-checkin-id]');
+        const toEnrich: { entry: any; beerHref: string }[] = [];
+
+        items.each((_, el) => {
+          const item = $(el);
+          const checkinId = (item.attr('data-checkin-id') || '').trim();
+          if (!checkinId || !/^\d+$/.test(checkinId)) return;
+
+          const textEl = item.find('p.text').first();
+          const beerLink = textEl.find('a[href*="/b/"]').first();
+          const beerName = beerLink.text().trim();
+          const beerHref = beerLink.attr('href') || '';
+          const venueLink = textEl.find('a[href*="/v/"]').first();
+          const venue = venueLink.text().trim() || null;
+
+          const breweryLink = textEl
+            .find('a')
+            .filter((__, anchor) => {
+              const $a = $(anchor);
+              const href = $a.attr('href') || '';
+              return !$a.hasClass('user') && !href.startsWith('/user/') && !href.includes('/b/') && !href.includes('/v/');
+            })
+            .first();
+          const brewery = breweryLink.text().trim() || 'Independent Brewery';
+          const comment = item.find('p.comment-text').first().text().trim() || null;
+          const rawRating = item.find('.caps[data-rating]').first().attr('data-rating');
+          const parsedRating = rawRating !== undefined ? parseFloat(rawRating) : NaN;
+          const rating = Number.isFinite(parsedRating) ? parsedRating : 0;
+
+          const timeEl = item.find('a.time, .time[data-gregtime], time[datetime], .date').first();
+          const rawDateStr = timeEl.attr('data-gregtime') || timeEl.attr('datetime') || timeEl.text().trim();
+          const parsedDate = parseCheckinDate(rawDateStr);
+
+          const entry = {
+            id: checkinId,
+            beerName,
+            brewery,
+            rating,
+            venue,
+            comment,
+            beerUrl: beerHref ? (beerHref.startsWith('http') ? beerHref : `https://untappd.com${beerHref}`) : null,
+            checkinDate: parsedDate ? parsedDate.toISOString() : null,
+            source: 'live_profile_feed'
+          };
+          collected.push(entry);
+          if (beerHref && rating > 0) {
+            toEnrich.push({ entry, beerHref });
+          }
+        });
+
+        // Enrich style/ABV from beer pages for any rated entries missing style info
+        const existingMap = new Map(seeded.map((r) => [r.id, r]));
+        await Promise.all(
+          toEnrich.slice(0, 8).map(async ({ entry, beerHref }) => {
+            if (existingMap.get(entry.id)?.style) return;
+            const meta = await fetchUntappdBeerMeta(beerHref).catch(() => null);
+            if (meta) {
+              if (meta.style && !GENERIC_STYLE_REGEX.test(meta.style)) entry.style = meta.style;
+              if (meta.abv && meta.abv !== 'N/A') entry.abv = meta.abv;
+              if (meta.ibu) entry.ibu = meta.ibu;
+              if (meta.description) entry.beerDescription = meta.description;
+            }
+          })
+        );
+      }
+    }
+  } catch {
+    // Non-fatal: fall back to persisted local archive
+  }
+
+  // 2) Best-effort attempt on Untappd highest-rated beers list (skipped silently if behind login wall)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const res = await fetch(`https://untappd.com/user/${encodeURIComponent(username)}/beers?sort=highest_rated_you`, {
+      headers: UNTAPPD_HEADERS,
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const html = await res.text();
+      if (!/Login to Untappd/i.test(html) && html.includes('beer-item')) {
+        const $ = cheerio.load(html);
+        $('.beer-item').slice(0, 25).each((idx, el) => {
+          const $el = $(el);
+          const beerLink = $el.find('p.name a').first();
+          const beerName = beerLink.text().trim();
+          const beerHref = beerLink.attr('href') || '';
+          const brewery = $el.find('p.brewery a').first().text().trim() || 'Independent Brewery';
+          const style = $el.find('p.style').first().text().trim() || null;
+          const abvText = $el.find('p.abv').first().text().trim();
+          const abvMatch = abvText.match(/([\d.]+%)/);
+          const rawRating = $el.find('.ratings .you .caps').attr('data-rating')
+            || $el.find('.ratings .you').text().match(/([\d.]+)/)?.[1];
+          const rating = rawRating ? parseFloat(rawRating) : 0;
+          if (!beerName || !Number.isFinite(rating) || rating <= 0) return;
+
+          collected.push({
+            id: `top-beer-${normalizeHistoryKey(beerName)}-${normalizeHistoryKey(brewery) || idx}`,
+            beerName,
+            brewery,
+            style,
+            abv: abvMatch ? abvMatch[1] : null,
+            rating,
+            beerUrl: beerHref ? (beerHref.startsWith('http') ? beerHref : `https://untappd.com${beerHref}`) : null,
+            source: 'highest_rated_page'
+          });
+        });
+      }
+    }
+  } catch {
+    // Untappd /beers requires login for most accounts; ignore silently
+  }
+
+  const updated = recordUntappdHistoryEntries(collected);
+  return { added: Math.max(0, updated.length - prevCount), total: updated.length };
+}
+
+function getStyleFamily(style: unknown): string | null {
+  const s = String(style || '').toLowerCase();
+  if (!s || GENERIC_STYLE_REGEX.test(s)) return null;
+  if (/neipa|new england|hazy|ddh ipa|double ipa|dipa|triple ipa|tipa/.test(s)) return 'hazy-ipa';
+  if (/\bipa\b|india pale/.test(s)) return 'ipa';
+  if (/pale ale|session pale|hoppy pale|golden ale/.test(s)) return 'pale-ale';
+  if (/stout|porter|imperial stout/.test(s)) return 'dark';
+  if (/belgian|dubbel|tripel|quad|trappist|witbier|saison|winter ale|abbey|bi[eè]re/.test(s)) return 'belgian-winter';
+  if (/sour|gose|lambic|gueuze|berliner|wild/.test(s)) return 'sour';
+  if (/lager|pils|helles|k[oö]lsch|marzen|bock/.test(s)) return 'lager';
+  if (/bitter|esb|mild|cask|best bitter/.test(s)) return 'traditional-uk';
+  if (/wheat|hefe|weiss/.test(s)) return 'wheat';
+  return null;
+}
+
+async function buildUntappdTasteProfile(options?: { refreshLive?: boolean; forceRefresh?: boolean }): Promise<UntappdTasteProfile> {
+  if (options?.refreshLive || options?.forceRefresh) {
+    await refreshUntappdPublicTasteHistory(Boolean(options?.forceRefresh));
+  }
+  const records = seedAndLoadUntappdHistory();
+  const rated = records.filter((r) => Number(r.rating) > 0 && !GENERIC_BEER_REGEX.test(r.beerName));
+
+  // Highest-rated unique beers (keep highest rating & newest date if duplicated)
+  const bestBeerMap = new Map<string, UntappdFavouriteBeer>();
+  for (const r of rated) {
+    const key = `${normalizeHistoryKey(r.beerName)}|${normalizeHistoryKey(r.brewery)}`;
+    const existing = bestBeerMap.get(key);
+    const rTime = r.checkinDate ? new Date(r.checkinDate).getTime() : 0;
+    const eTime = existing?.checkinDate ? new Date(existing.checkinDate).getTime() : 0;
+    if (!existing || r.rating > existing.rating || (r.rating === existing.rating && rTime > eTime)) {
+      bestBeerMap.set(key, {
+        id: r.id,
+        beerName: r.beerName,
+        brewery: r.brewery,
+        style: r.style || null,
+        abv: r.abv || null,
+        rating: r.rating,
+        comment: r.comment || null,
+        venue: r.venue || null,
+        checkinDate: r.checkinDate || null
+      });
+    }
+  }
+
+  const highestRatedBeers = Array.from(bestBeerMap.values()).sort((a, b) => {
+    if (b.rating !== a.rating) return b.rating - a.rating;
+    const bt = b.checkinDate ? new Date(b.checkinDate).getTime() : 0;
+    const at = a.checkinDate ? new Date(a.checkinDate).getTime() : 0;
+    return bt - at;
+  });
+
+  // Favourite breweries
+  const breweryStats = new Map<string, {
+    brewery: string;
+    ratings: number[];
+    topBeer: string;
+    topBeerRating: number;
+    styles: Set<string>;
+  }>();
+
+  for (const r of rated) {
+    if (!r.brewery || GENERIC_BREWERY_REGEX.test(r.brewery)) continue;
+    const key = normalizeHistoryKey(r.brewery);
+    if (!key) continue;
+    const bucket = breweryStats.get(key) || {
+      brewery: r.brewery,
+      ratings: [],
+      topBeer: r.beerName,
+      topBeerRating: r.rating,
+      styles: new Set<string>()
+    };
+    bucket.ratings.push(r.rating);
+    if (r.rating >= bucket.topBeerRating) {
+      bucket.topBeer = r.beerName;
+      bucket.topBeerRating = r.rating;
+    }
+    if (r.style && !GENERIC_STYLE_REGEX.test(r.style)) {
+      bucket.styles.add(r.style);
+    }
+    breweryStats.set(key, bucket);
+  }
+
+  const favouriteBreweries: UntappdFavouriteBrewery[] = Array.from(breweryStats.values())
+    .map((b) => {
+      const avg = b.ratings.reduce((sum, n) => sum + n, 0) / b.ratings.length;
+      return {
+        brewery: b.brewery,
+        count: b.ratings.length,
+        avgRating: Math.round(avg * 100) / 100,
+        maxRating: Math.max(...b.ratings),
+        topBeer: b.topBeer,
+        topBeerRating: b.topBeerRating,
+        styles: Array.from(b.styles).slice(0, 3)
+      };
+    })
+    .sort((a, b) => {
+      const scoreA = a.avgRating + Math.min(a.count - 1, 3) * 0.1;
+      const scoreB = b.avgRating + Math.min(b.count - 1, 3) * 0.1;
+      if (Math.abs(scoreB - scoreA) > 0.001) return scoreB - scoreA;
+      return b.maxRating - a.maxRating;
+    });
+
+  // Preferred styles
+  const styleStats = new Map<string, { style: string; ratings: number[] }>();
+  for (const r of rated) {
+    if (!r.style || GENERIC_STYLE_REGEX.test(r.style)) continue;
+    const key = normalizeHistoryKey(r.style);
+    const bucket = styleStats.get(key) || { style: r.style, ratings: [] };
+    bucket.ratings.push(r.rating);
+    styleStats.set(key, bucket);
+  }
+
+  const preferredStyles: UntappdFavouriteStyle[] = Array.from(styleStats.values())
+    .map((s) => ({
+      style: s.style,
+      count: s.ratings.length,
+      avgRating: Math.round((s.ratings.reduce((sum, n) => sum + n, 0) / s.ratings.length) * 100) / 100
+    }))
+    .sort((a, b) => {
+      const scoreA = a.avgRating + Math.min(a.count - 1, 3) * 0.08;
+      const scoreB = b.avgRating + Math.min(b.count - 1, 3) * 0.08;
+      return scoreB - scoreA;
+    });
+
+  return {
+    totalCheckins: records.length,
+    ratedCheckins: rated.length,
+    highestRatedBeers: highestRatedBeers.slice(0, 12),
+    favouriteBreweries: favouriteBreweries.slice(0, 10),
+    preferredStyles: preferredStyles.slice(0, 8),
+    updatedAt: new Date().toISOString(),
+    sourceSummary: `${rated.length} rated beer${rated.length === 1 ? '' : 's'} tracked from Untappd history`
+  };
+}
+
+function selectRelevantUntappdFavourites(
+  profile: UntappdTasteProfile,
+  context: {
+    beerName?: string | null;
+    brewery?: string | null;
+    style?: string | null;
+    text?: string | null;
+  }
+): {
+  sameBreweryBeers: UntappdFavouriteBeer[];
+  similarStyleBeers: UntappdFavouriteBeer[];
+  topOverallBeers: UntappdFavouriteBeer[];
+  topBreweries: UntappdFavouriteBrewery[];
+  referencedLabels: string[];
+  promptBlock: string;
+} {
+  const currentBeerKey = normalizeHistoryKey(context.beerName);
+  const currentBreweryKey = normalizeHistoryKey(context.brewery);
+  const targetStyleFamily = getStyleFamily(context.style || context.text);
+
+  const otherBeers = profile.highestRatedBeers.filter((b) => {
+    const bKey = normalizeHistoryKey(b.beerName);
+    if (currentBeerKey && bKey === currentBeerKey) return false;
+    return b.rating >= 3.5;
+  });
+
+  const sameBreweryBeers = currentBreweryKey
+    ? otherBeers.filter((b) => {
+        const brKey = normalizeHistoryKey(b.brewery);
+        return brKey && (brKey === currentBreweryKey || brKey.includes(currentBreweryKey) || currentBreweryKey.includes(brKey));
+      }).slice(0, 3)
+    : [];
+
+  const sameBreweryIds = new Set(sameBreweryBeers.map((b) => b.id));
+
+  const similarStyleBeers = targetStyleFamily
+    ? otherBeers.filter((b) => !sameBreweryIds.has(b.id) && getStyleFamily(b.style) === targetStyleFamily).slice(0, 3)
+    : [];
+
+  const pickedIds = new Set([
+    ...sameBreweryBeers.map((b) => b.id),
+    ...similarStyleBeers.map((b) => b.id)
+  ]);
+
+  const topOverallBeers = otherBeers.filter((b) => !pickedIds.has(b.id)).slice(0, 4);
+  const topBreweries = profile.favouriteBreweries.filter((br) => br.avgRating >= 3.5).slice(0, 5);
+
+  const lines: string[] = [];
+  if (sameBreweryBeers.length > 0) {
+    lines.push(
+      `Other beers I rated highly from this same brewery (${context.brewery}):`,
+      ...sameBreweryBeers.map(
+        (b) => `- "${b.beerName}" by ${b.brewery}${b.style ? ` (${b.style})` : ''} — ${b.rating}/5${b.comment ? ` ("${b.comment.slice(0, 80)}")` : ''}`
+      )
+    );
+  }
+  if (similarStyleBeers.length > 0) {
+    lines.push(
+      'Beers in a similar style that I really enjoyed on Untappd:',
+      ...similarStyleBeers.map(
+        (b) => `- "${b.beerName}" by ${b.brewery}${b.style ? ` (${b.style})` : ''} — ${b.rating}/5${b.comment ? ` ("${b.comment.slice(0, 80)}")` : ''}`
+      )
+    );
+  }
+  if (topOverallBeers.length > 0) {
+    lines.push(
+      'My highest-rated beers from Untappd history:',
+      ...topOverallBeers.map(
+        (b) => `- "${b.beerName}" by ${b.brewery}${b.style ? ` (${b.style})` : ''} — ${b.rating}/5`
+      )
+    );
+  }
+  if (topBreweries.length > 0) {
+    lines.push(
+      'Breweries I consistently enjoy (highest average Untappd ratings):',
+      ...topBreweries.map(
+        (br) => `- ${br.brewery} (avg ${br.avgRating}/5 across ${br.count} check-in${br.count === 1 ? '' : 's'}, top pick: "${br.topBeer}" ${br.topBeerRating}/5)`
+      )
+    );
+  }
+
+  const referencedLabels = [
+    ...sameBreweryBeers,
+    ...similarStyleBeers,
+    ...topOverallBeers
+  ]
+    .slice(0, 4)
+    .map((b) => `${b.beerName} (${b.brewery}, ${b.rating}/5)`);
+
+  const promptBlock =
+    lines.length > 0
+      ? `My Untappd History — Highest-Rated Beers & Favourite Breweries:\n${lines.join('\n')}`
+      : 'My Untappd History: No additional rated beers logged yet.';
+
+  return {
+    sameBreweryBeers,
+    similarStyleBeers,
+    topOverallBeers,
+    topBreweries,
+    referencedLabels,
+    promptBlock
+  };
+}
+
+function getShortBreweryToken(breweryName: string): string {
+  return String(breweryName || '')
+    .toLowerCase()
+    .replace(/\b(brewing company|brewing co\.?|brewing|brewery|brouwerij|brasserie|brauerei|birrificio|beer co\.?|ales)\b/gi, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function detectMentionedUntappdFavourites(
+  replyText: string,
+  tasteMatch: ReturnType<typeof selectRelevantUntappdFavourites>
+): string[] {
+  const haystack = String(replyText || '').toLowerCase();
+  if (!haystack) return [];
+
+  const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const found = new Set<string>();
+
+  const candidateBeers = [
+    ...tasteMatch.sameBreweryBeers,
+    ...tasteMatch.similarStyleBeers,
+    ...tasteMatch.topOverallBeers
+  ];
+
+  for (const beer of candidateBeers) {
+    const beerName = beer.beerName.toLowerCase();
+    if (beerName.length >= 3 && haystack.includes(beerName)) {
+      found.add(`${beer.beerName} (${beer.brewery}, ${beer.rating}/5)`);
+    }
+  }
+
+  for (const br of tasteMatch.topBreweries) {
+    const full = br.brewery.toLowerCase();
+    const short = getShortBreweryToken(br.brewery);
+    const fullMatch = full.length >= 3 && haystack.includes(full);
+    const shortMatch = short.length >= 3 && new RegExp(`\\b${escapeRegex(short)}\\b`, 'i').test(haystack);
+    if (fullMatch || shortMatch) {
+      const alreadyCoversBrewery = Array.from(found).some((lbl) => lbl.toLowerCase().includes(full));
+      if (!alreadyCoversBrewery) {
+        found.add(`${br.brewery} (avg ${br.avgRating}/5)`);
+      }
+    }
+  }
+
+  return Array.from(found);
 }
 
 const POST_TONE_GUIDES: Record<string, { label: string; styleDirection: string; systemVoice: string }> = {
@@ -1938,12 +2575,12 @@ async function researchPersonalityProfile(name: string, sourceWork?: string, not
     sourceWork: cleanSource || null
   });
 
-  // Step 1: Google Search grounding pass to gather authentic character/person traits, quotes, and sarcasm/humour markers
+  // Step 1: Search grounding pass to gather authentic character/person traits, quotes, and sarcasm/humour markers
   let researchDossier = '';
   let sources: { title: string; uri: string }[] = [];
   try {
     const searchResp = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: PRIMARY_TEXT_MODEL,
       contents: `Research the speaking style, personality traits, sarcasm or humour style, characteristic vocabulary, worldview, and signature quotes/cadence of "${subject}"${cleanNotes ? ` (extra focus: ${cleanNotes})` : ''}.
 Summarise factually in British English covering:
 1. Who they are / era / role
@@ -1980,49 +2617,62 @@ Produce concrete, actionable stylistic instructions capturing their authentic vo
   let lastErr: any = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const structuredResp = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: synthPrompt,
-        config: {
-          systemInstruction:
-            'You are a literary and comedy style analyst writing structured persona guides in British English. Capture authentic voice patterns, sarcasm, rhythm, and signature turns of phrase without generic fluff.',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              eraOrRole: { type: Type.STRING, description: 'Brief role, era, or background of the persona' },
-              summary: { type: Type.STRING, description: '1-2 sentence overview of their personality in British English' },
-              toneAndCadence: { type: Type.STRING, description: 'Sentence rhythm, pacing, and attitude' },
-              sarcasmAndHumour: { type: Type.STRING, description: 'Exact style of sarcasm, irony, wit, or humour they use' },
-              vocabularyAndIdioms: { type: Type.STRING, description: 'Typical diction, metaphors, and British English phrasing cues' },
-              signaturePhrases: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-                description: '3 to 5 characteristic turns of phrase or exclamations'
+      const modelsToTry = [PRIMARY_TEXT_MODEL, FALLBACK_TEXT_MODEL];
+      let structuredResp: any = null;
+
+    for (const modelCandidate of modelsToTry) {
+      try {
+        structuredResp = await ai.models.generateContent({
+          model: modelCandidate,
+          contents: synthPrompt,
+          config: {
+            systemInstruction:
+              'You are a literary and comedy style analyst writing structured persona guides in British English. Capture authentic voice patterns, sarcasm, rhythm, and signature turns of phrase without generic fluff.',
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                eraOrRole: { type: Type.STRING, description: 'Brief role, era, or background of the persona' },
+                summary: { type: Type.STRING, description: '1-2 sentence overview of their personality in British English' },
+                toneAndCadence: { type: Type.STRING, description: 'Sentence rhythm, pacing, and attitude' },
+                sarcasmAndHumour: { type: Type.STRING, description: 'Exact style of sarcasm, irony, wit, or humour they use' },
+                vocabularyAndIdioms: { type: Type.STRING, description: 'Typical diction, metaphors, and British English phrasing cues' },
+                signaturePhrases: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: '3 to 5 characteristic turns of phrase or exclamations'
+                },
+                systemInstruction: {
+                  type: Type.STRING,
+                  description: 'Detailed first-person roleplay instructions telling a writer how to write beer check-in posts AS this persona'
+                },
+                sampleOpening: {
+                  type: Type.STRING,
+                  description: 'A brief 1-sentence sample opening line in character commenting on getting a pint'
+                }
               },
-              systemInstruction: {
-                type: Type.STRING,
-                description: 'Detailed first-person roleplay instructions telling a writer how to write beer check-in posts AS this persona'
-              },
-              sampleOpening: {
-                type: Type.STRING,
-                description: 'A brief 1-sentence sample opening line in character commenting on getting a pint'
-              }
-            },
-            required: [
-              'eraOrRole',
-              'summary',
-              'toneAndCadence',
-              'sarcasmAndHumour',
-              'vocabularyAndIdioms',
-              'signaturePhrases',
-              'systemInstruction',
-              'sampleOpening'
-            ]
+              required: [
+                'eraOrRole',
+                'summary',
+                'toneAndCadence',
+                'sarcasmAndHumour',
+                'vocabularyAndIdioms',
+                'signaturePhrases',
+                'systemInstruction',
+                'sampleOpening'
+              ]
+            }
           }
-        }
-      });
+        });
+        break;
+      } catch (err: any) {
+        lastErr = err;
+        addLog('warn', 'Personality Research', `Synthesis on '${modelCandidate}' failed: ${err.message}. Trying next model...`);
+      }
+    }
+
+    if (!structuredResp) continue;
 
       const parsed = JSON.parse((structuredResp.text ?? '{}').trim());
       if (!parsed.summary || !parsed.systemInstruction) {
@@ -2233,29 +2883,50 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
 
   const maxAttempts = 3;
   let lastError: any = null;
+  let modelUsedForCopy = PRIMARY_TEXT_MODEL;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config: {
-          systemInstruction: systemInstructionText,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook in British English" },
-              tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in British English and first person" },
-              blueskyText: { type: Type.STRING, description: "Wild, varied British English Bluesky post text strictly under 285 characters, never starting with 'I've just been served', 'I was served', or 'I ordered', referencing where in the world the venue was and including hashtags for both the brewery and venue" },
-              instagramCaption: { type: Type.STRING, description: "Full varied British English Instagram caption with a different opening from Bluesky, referencing where in the world the venue was and including hashtags for both the brewery and venue" },
-              facebookText: { type: Type.STRING, description: "Natural, varied British English Facebook post with a different opening from Bluesky and Instagram, referencing where in the world the venue was and including hashtags for both the brewery and venue" }
-            },
-            required: ["hookTitle", "tastingSummary", "blueskyText", "instagramCaption", "facebookText"]
+      const modelsToTry = [PRIMARY_TEXT_MODEL, FALLBACK_TEXT_MODEL];
+      let response: any = null;
+
+    for (const modelCandidate of modelsToTry) {
+      try {
+        response = await ai.models.generateContent({
+          model: modelCandidate,
+          contents: prompt,
+          config: {
+            systemInstruction: systemInstructionText,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                hookTitle: { type: Type.STRING, description: "A catchy 3-6 word headline hook in British English" },
+                tastingSummary: { type: Type.STRING, description: "One-sentence snappy summary written in British English and first person" },
+                blueskyText: { type: Type.STRING, description: "Wild, varied British English Bluesky post text strictly under 285 characters, never starting with 'I've just been served', 'I was served', or 'I ordered', referencing where in the world the venue was and including hashtags for both the brewery and venue" },
+                instagramCaption: { type: Type.STRING, description: "Full varied British English Instagram caption with a different opening from Bluesky, referencing where in the world the venue was and including hashtags for both the brewery and venue" },
+                facebookText: { type: Type.STRING, description: "Natural, varied British English Facebook post with a different opening from Bluesky and Instagram, referencing where in the world the venue was and including hashtags for both the brewery and venue" }
+              },
+              required: ["hookTitle", "tastingSummary", "blueskyText", "instagramCaption", "facebookText"]
+            }
           }
-        }
-      });
+        });
+        modelUsedForCopy = modelCandidate;
+        break;
+      } catch (err: any) {
+        lastError = err;
+        addLog(
+          'warn',
+          'AI Copy Generator',
+          `Generation attempt ${attempt} on model '${modelCandidate}' failed: ${err.message}. ${modelCandidate === PRIMARY_TEXT_MODEL ? `Retrying with '${FALLBACK_TEXT_MODEL}'...` : ''}`
+        );
+      }
+    }
+
+    if (!response) {
+      continue;
+    }
 
       const parsed = JSON.parse((response.text ?? '{}').trim());
       if (!parsed.blueskyText || !parsed.instagramCaption || !parsed.facebookText) {
@@ -2286,8 +2957,9 @@ Also provide a short 'tastingSummary' (1-sentence British English first-person t
       addLog(
         'success',
         'AI Copy Generator',
-        `Generated ${tone.label.toLowerCase()} social copy (${chosenAngle.label})${activePersonality ? ` as ${personalityDisplay}` : ''} for '${checkin.beerName}'`,
+        `Generated ${tone.label.toLowerCase()} social copy (${chosenAngle.label})${activePersonality ? ` as ${personalityDisplay}` : ''} for '${checkin.beerName}' using ${modelUsedForCopy}`,
         {
+          model: modelUsedForCopy,
           tone: tone.id,
           creativeAngle: chosenAngle.id,
           creativeAngleLabel: chosenAngle.label,
@@ -2935,14 +3607,26 @@ BEER_NOTES: <1-2 factual sentences on tasting notes / recipe / background>
 BREWERY_NOTES: <where the brewery is based and 1 concise sentence about them>
 VENUE_NOTES: <where the venue is in the world and 1 concise phrase about the pub/bar>`;
 
-      const searchResponse = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: searchPrompt,
-        config: {
-          tools: [{ googleSearch: {} }],
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
-        }
-      });
+      let searchResponse: any = null;
+      try {
+        searchResponse = await ai.models.generateContent({
+          model: PRIMARY_TEXT_MODEL,
+          contents: searchPrompt,
+          config: {
+            tools: [{ googleSearch: {} }],
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
+          }
+        });
+      } catch (searchToolErr: any) {
+        addLog('warn', 'Beer Research', `Search grounding unavailable (${searchToolErr.message}), falling back to direct synthesis on '${FALLBACK_TEXT_MODEL}'`);
+        searchResponse = await ai.models.generateContent({
+          model: FALLBACK_TEXT_MODEL,
+          contents: searchPrompt,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW }
+          }
+        });
+      }
 
       const rawText = (searchResponse.text || '').trim();
       const getField = (label: string): string | null => {
@@ -3042,6 +3726,14 @@ async function generateBlueskyCommentReply(params: {
       ? params.conversationContext.map((turn, idx) => `${idx + 1}. ${turn.author}: "${turn.text}"`).join('\n')
       : `1. ${ourHandle}: "${params.rootPostText}"\n2. ${params.authorDisplayName || params.authorHandle}: "${params.commentText}"`;
 
+  const tasteProfile = await buildUntappdTasteProfile({ refreshLive: true });
+  const tasteMatch = selectRelevantUntappdFavourites(tasteProfile, {
+    beerName: params.matchedCheckin?.beerName || params.beerLookup?.beerName,
+    brewery: params.matchedCheckin?.brewery || params.beerLookup?.brewery,
+    style: params.matchedCheckin?.style || params.beerLookup?.style,
+    text: `${params.rootPostText} ${params.commentText}`
+  });
+
   const prompt = `Someone replied to my Bluesky beer check-in post (@${ourHandle}) and I want to reply warmly and naturally.
 
 Thread So Far:
@@ -3058,11 +3750,14 @@ ${checkinBlock}
 
 ${lookupBlock}
 
+${tasteMatch.promptBlock}
+
 REPLY RULES:
 - Write strictly in NATURAL CONVERSATIONAL BRITISH ENGLISH (UK spelling & phrasing: flavour, colour, favourite, cheers, cracking, pint, pub, balanced, proper, savour — NEVER American spellings like flavor, color, favorite).
 - Write strictly in FIRST PERSON ("I", "my", "I'm", "me") as the person who had the beer and checked it in. NEVER refer to yourself in the third person ("Albiwan", "the drinker", "they").
 - Directly engage with what ${params.authorDisplayName || params.authorHandle} asked or remarked on, sounding like a friendly craft beer chat in a pub—natural, unforced, never robotic or promotional.
 - Where it makes sense for their comment, naturally reference my check-in experience AND verified beer details—for instance, the hop profile (specific hops/citrus/stone fruit/bitterness if verified above), my Untappd rating/notes, the brewery, or the venue. Do NOT invent hop varieties or tasting facts that aren't in the check-in or looked-up details!
+- Also draw on my Untappd history above: if it fits naturally into the reply, weave in ONE favourite beer or brewery I genuinely rated highly (for example, another standout from the same brewery, a similar style favourite, or a go-to brewery I love). ONLY mention beers, breweries, and ratings explicitly listed in "My Untappd History" above — never invent ratings or beers!
 - Keep the reply strictly under 275 characters total (Bluesky's hard ceiling is 300 characters). No excessive hashtags (0 hashtags is usually most natural in a reply!).`;
 
   const maxAttempts = 3;
@@ -3070,30 +3765,43 @@ REPLY RULES:
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction:
-            'You are me replying to friends and fellow beer drinkers on my own Bluesky account (@hoplogger.bsky.social). Always write in warm, conversational British English in the first person ("I", "my"). Directly answer comments using accurate check-in notes, hop profiles, brewery, and venue facts without ever inventing unverified details or exceeding 275 characters.',
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              replyText: {
-                type: Type.STRING,
-                description: 'Conversational first-person British English Bluesky reply strictly under 275 characters.'
+      const modelsToTry = [PRIMARY_TEXT_MODEL, FALLBACK_TEXT_MODEL];
+      let response: any = null;
+
+    for (const modelCandidate of modelsToTry) {
+      try {
+        response = await ai.models.generateContent({
+          model: modelCandidate,
+          contents: prompt,
+          config: {
+            systemInstruction:
+              'You are me replying to friends and fellow beer drinkers on my own Bluesky account (@hoplogger.bsky.social). Always write in warm, conversational British English in the first person ("I", "my"). Directly answer comments using accurate check-in notes, hop profiles, brewery, and venue facts without ever inventing unverified details or exceeding 275 characters.',
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                replyText: {
+                  type: Type.STRING,
+                  description: 'Conversational first-person British English Bluesky reply strictly under 275 characters.'
+                },
+                reasoning: {
+                  type: Type.STRING,
+                  description: 'Brief note on which check-in or beer/hop/brewery/venue details were referenced.'
+                }
               },
-              reasoning: {
-                type: Type.STRING,
-                description: 'Brief note on which check-in or beer/hop/brewery/venue details were referenced.'
-              }
-            },
-            required: ['replyText']
+              required: ['replyText']
+            }
           }
-        }
-      });
+        });
+        break;
+      } catch (err: any) {
+        lastError = err;
+        addLog('warn', 'Bluesky Comment Reply', `Generation failed on '${modelCandidate}': ${err.message}. Retrying...`);
+      }
+    }
+
+    if (!response) continue;
 
       const parsed = JSON.parse((response.text ?? '{}').trim());
       let replyText = String(parsed.replyText || '').trim();
@@ -3104,9 +3812,12 @@ REPLY RULES:
         replyText = `${replyText.slice(0, 292).trim()}...`;
       }
 
+      const matchedTasteRefs = detectMentionedUntappdFavourites(replyText, tasteMatch);
+
       return {
         replyText,
-        reasoning: String(parsed.reasoning || '').trim()
+        reasoning: String(parsed.reasoning || '').trim(),
+        tasteReferences: matchedTasteRefs
       };
     } catch (error: any) {
       lastError = error;
@@ -3418,6 +4129,7 @@ async function monitorBlueskyComments(options?: {
               }
 
               let draftReplyText = existing?.draftReplyText || '';
+              let tasteReferences: string[] = Array.isArray(existing?.tasteReferences) ? existing.tasteReferences : [];
               if (!draftReplyText && generateDrafts) {
                 const generated = await generateBlueskyCommentReply({
                   rootPostText,
@@ -3429,6 +4141,7 @@ async function monitorBlueskyComments(options?: {
                   beerLookup
                 });
                 draftReplyText = generated.replyText;
+                tasteReferences = generated.tasteReferences || [];
                 draftedCount++;
               }
 
@@ -3456,6 +4169,7 @@ async function monitorBlueskyComments(options?: {
                 venueLocation: postContext.venueLocation || beerLookup?.venueLocation || null,
                 beerLookup,
                 draftReplyText,
+                tasteReferences,
                 status: draftReplyText ? ('draft' as const) : ('unanswered' as const),
                 errorMessage: undefined
               };
@@ -4430,7 +5144,7 @@ async function classifyAndExtractBeerPosts(
   if (process.env.GEMINI_API_KEY) {
     try {
       const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
+        model: PRIMARY_TEXT_MODEL,
         store: false,
         system_instruction: [
           'You evaluate social media posts on Bluesky to find genuine personal beer check-ins (someone actually drinking, pouring, tasting, rating, reviewing, or visiting a pub/taproom for a beer).',
@@ -4550,23 +5264,41 @@ async function researchDiscoveredBeer(post: any) {
     throw new Error('Gemini API key is not configured on the server.');
   }
 
-  // Single Google Search grounded Interactions call with low thinking for speed & quota efficiency
-  const searchInteraction = await ai.interactions.create({
-    model: 'gemini-helium',
-    store: false,
-    tools: [{ type: 'google_search' }],
-    generation_config: { thinking_level: 'low' },
-    system_instruction: 'You research beers for a British craft beer enthusiast. Return ONLY a raw JSON object (no markdown fences) with keys: beerName, brewery, style, abv, ibu, venue, venueLocation, hopProfile, beerNotes, breweryNotes, venueNotes. Write notes concisely in British English. Leave unknown fields as empty strings; do not invent facts.',
-    input: [
-      `Post text: "${String(post.text || '').slice(0, 450)}"`,
-      post.altText ? `Image description: "${String(post.altText).slice(0, 200)}"` : '',
-      post.externalUrl ? `Linked URL: ${post.externalUrl}` : '',
-      `Focus terms: ${subjectDescription}`,
-      'Search for verified details on the beer, brewery location, ABV/IBU, hop profile or tasting notes, and venue if mentioned.'
-    ].filter(Boolean).join('\n')
-  });
+  // Search grounded call with fallback to non-grounded synthesis if search tools are quota-limited
+  let searchInteraction: any = null;
+  try {
+    searchInteraction = await ai.interactions.create({
+      model: PRIMARY_TEXT_MODEL,
+      store: false,
+      tools: [{ type: 'google_search' }],
+      generation_config: { thinking_level: 'low' },
+      system_instruction: 'You research beers for a British craft beer enthusiast. Return ONLY a raw JSON object (no markdown fences) with keys: beerName, brewery, style, abv, ibu, venue, venueLocation, hopProfile, beerNotes, breweryNotes, venueNotes. Write notes concisely in British English. Leave unknown fields as empty strings; do not invent facts.',
+      input: [
+        `Post text: "${String(post.text || '').slice(0, 450)}"`,
+        post.altText ? `Image description: "${String(post.altText).slice(0, 200)}"` : '',
+        post.externalUrl ? `Linked URL: ${post.externalUrl}` : '',
+        `Focus terms: ${subjectDescription}`,
+        'Search for verified details on the beer, brewery location, ABV/IBU, hop profile or tasting notes, and venue if mentioned.'
+      ].filter(Boolean).join('\n')
+    });
+  } catch (searchToolErr: any) {
+    addLog('warn', 'Bluesky Discovery', `Google Search grounding throttled (${searchToolErr.message}), synthesizing beer facts with '${PRIMARY_TEXT_MODEL}'`);
+    searchInteraction = await ai.interactions.create({
+      model: PRIMARY_TEXT_MODEL,
+      store: false,
+      generation_config: { thinking_level: 'low' },
+      system_instruction: 'You research beers for a British craft beer enthusiast. Return ONLY a raw JSON object (no markdown fences) with keys: beerName, brewery, style, abv, ibu, venue, venueLocation, hopProfile, beerNotes, breweryNotes, venueNotes. Write notes concisely in British English. Leave unknown fields as empty strings; do not invent facts.',
+      input: [
+        `Post text: "${String(post.text || '').slice(0, 450)}"`,
+        post.altText ? `Image description: "${String(post.altText).slice(0, 200)}"` : '',
+        post.externalUrl ? `Linked URL: ${post.externalUrl}` : '',
+        `Focus terms: ${subjectDescription}`,
+        'Extract and summarize known details on the beer, brewery location, ABV/IBU, hop profile or tasting notes, and venue if mentioned.'
+      ].filter(Boolean).join('\n')
+    });
+  }
 
-  researchProse = String(searchInteraction.output_text || '').trim();
+  researchProse = String(searchInteraction?.output_text || '').trim();
   sources = extractInteractionCitations(searchInteraction);
 
   const parsed = safeParseJsonText<Record<string, string>>(researchProse, {});
@@ -4592,7 +5324,7 @@ async function generateDiscoverReplyDraft(
   post: any,
   research: any,
   personalityOverride?: string
-): Promise<{ text: string; personality: string; personalityLabel: string }> {
+): Promise<{ text: string; personality: string; personalityLabel: string; tasteReferences: string[] }> {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('Gemini API key is not configured on the server.');
   }
@@ -4603,12 +5335,21 @@ async function generateDiscoverReplyDraft(
     : (post.personality || state.settings.defaultPersonality || 'none');
   const activePersonality = resolvePersonality(rawPersonalityId);
 
+  const tasteProfile = await buildUntappdTasteProfile({ refreshLive: true });
+  const tasteMatch = selectRelevantUntappdFavourites(tasteProfile, {
+    beerName: research?.beerName || post.beerName,
+    brewery: research?.brewery || post.brewery,
+    style: research?.style || post.style,
+    text: String(post.text || '')
+  });
+
   const systemParts = [
     'You write warm, informed, engaging Bluesky replies on behalf of Hoplogger to other people posting beer check-ins.',
     'Write in natural British English (flavour, favourite, pub, pint, cheers, cracking, etc.).',
     'Hard rules: Strictly 1 to 2 short sentences and MAXIMUM 260 characters total so it always fits comfortably inside Bluesky\'s 300-character limit.',
     'Reference something specific from their post AND an accurate detail from the beer research (such as hop profile, style characteristic, brewery, or venue) so it sounds genuinely informed.',
-    'Do NOT be sycophantic, robotic, salesy, or mention AI/researching. Do NOT add hashtags unless completely natural (prefer 0 hashtags). Do NOT invent facts not present in the post or research notes. Plain text only, no surrounding quotation marks.'
+    'When it flows naturally, also draw on my Untappd history provided in the input by mentioning ONE beer or brewery I genuinely rated highly (especially from the same brewery or a similar style). ONLY reference beers, breweries, and ratings present in untappdFavourites — never invent beers or ratings!',
+    'Do NOT be sycophantic, robotic, salesy, or mention AI/researching. Do NOT add hashtags unless completely natural (prefer 0 hashtags). Do NOT invent facts not present in the post, research notes, or untappdFavourites. Plain text only, no surrounding quotation marks.'
   ];
 
   if (activePersonality) {
@@ -4618,23 +5359,45 @@ async function generateDiscoverReplyDraft(
     );
   }
 
-  const interaction = await ai.interactions.create({
-    model: 'gemini-helium',
-    store: false,
-    system_instruction: systemParts.join('\n'),
-    input: JSON.stringify({
-      authorHandle: `@${post.authorHandle}`,
-      authorDisplayName: post.authorDisplayName || post.authorHandle,
-      theirPost: String(post.text || '').slice(0, 450),
-      imageAltText: post.altText ? String(post.altText).slice(0, 180) : null,
-      beerResearch: research || {
-        beerName: post.beerName,
-        brewery: post.brewery,
-        style: post.style,
-        venue: post.venue
-      }
-    })
-  });
+  const modelsToTry = [PRIMARY_TEXT_MODEL, FALLBACK_TEXT_MODEL];
+  let interaction: any = null;
+  let lastError: any = null;
+
+  for (const modelCandidate of modelsToTry) {
+    try {
+      interaction = await ai.interactions.create({
+        model: modelCandidate,
+        store: false,
+        system_instruction: systemParts.join('\n'),
+        input: JSON.stringify({
+          authorHandle: `@${post.authorHandle}`,
+          authorDisplayName: post.authorDisplayName || post.authorHandle,
+          theirPost: String(post.text || '').slice(0, 450),
+          imageAltText: post.altText ? String(post.altText).slice(0, 180) : null,
+          beerResearch: research || {
+            beerName: post.beerName,
+            brewery: post.brewery,
+            style: post.style,
+            venue: post.venue
+          },
+          untappdFavourites: {
+            sameBreweryBeers: tasteMatch.sameBreweryBeers,
+            similarStyleBeers: tasteMatch.similarStyleBeers,
+            topOverallBeers: tasteMatch.topOverallBeers,
+            favouriteBreweries: tasteMatch.topBreweries
+          }
+        })
+      });
+      break;
+    } catch (err: any) {
+      lastError = err;
+      addLog('warn', 'Bluesky Discovery', `Reply drafting on '${modelCandidate}' failed: ${err.message}. Trying next model...`);
+    }
+  }
+
+  if (!interaction) {
+    throw lastError || new Error('Could not generate a reply draft for this post.');
+  }
 
   let replyText = String(interaction.output_text || '')
     .trim()
@@ -4649,10 +5412,13 @@ async function generateDiscoverReplyDraft(
     replyText = `${replyText.slice(0, 292).replace(/\s+\S*$/, '')}...`;
   }
 
+  const matchedTasteRefs = detectMentionedUntappdFavourites(replyText, tasteMatch);
+
   return {
     text: replyText,
     personality: activePersonality?.id || 'none',
-    personalityLabel: activePersonality?.name || 'None (Standard Voice)'
+    personalityLabel: activePersonality?.name || 'None (Standard Voice)',
+    tasteReferences: matchedTasteRefs
   };
 }
 
@@ -4926,6 +5692,7 @@ async function scanBlueskyDiscover(options?: { source?: 'manual' | 'background';
           postObj.draftReplyText = draft.text;
           postObj.personality = draft.personality;
           postObj.personalityLabel = draft.personalityLabel;
+          postObj.tasteReferences = draft.tasteReferences || [];
           postObj.status = 'draft';
           draftedCount++;
         } catch (err: any) {
@@ -5678,9 +6445,10 @@ app.post('/api/generate-post', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/publish/bluesky (Stage 3 Standalone: Strict duplicate-guarded Bluesky publish)
+// POST /api/publish/bluesky (Stage 3 Standalone: Strict duplicate-guarded Bluesky publish, with explicit allowRepost override)
 app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
-  const { text, checkinId, checkin, photoUrl, altText } = req.body || {};
+  const { text, checkinId, checkin, photoUrl, altText, allowRepost } = req.body || {};
+  const isRepostOverride = allowRepost === true;
   const id = checkinId ? String(checkinId).trim() : '';
   const lockKey = id ? `${id}:bluesky` : '';
 
@@ -5697,11 +6465,11 @@ app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
     const baseRecord = idx !== -1 ? checkins[idx] : (checkin || { id, beerName: 'Untappd Check-in' });
     const beerName = baseRecord?.beerName || 'Untappd Check-in';
 
-    // Always cross-check live Bluesky feed before publishing to block duplicates posted outside this session
+    // Always cross-check live Bluesky feed before publishing to block accidental duplicates posted outside this session
     await syncPostedCheckinsWithLiveBluesky([baseRecord], true);
 
     const dupCheck = isPlatformAlreadyPosted(id, 'bluesky');
-    if (dupCheck.posted) {
+    if (dupCheck.posted && !isRepostOverride) {
       recordDuplicateBlocked(id, beerName, 'bluesky', 'This check-in has already been published to Bluesky.');
       return res.status(409).json({
         success: false,
@@ -5709,7 +6477,7 @@ app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
         duplicateBlocked: true,
         platform: 'bluesky',
         existingPost: dupCheck.existingPost,
-        error: `'${beerName}' (ID: ${id}) has already been posted to Bluesky. Duplicate post blocked.`
+        error: `'${beerName}' (ID: ${id}) has already been posted to Bluesky. Duplicate post blocked. Use Override & Repost to resubmit.`
       });
     }
 
@@ -5725,6 +6493,19 @@ app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
     }
 
     inFlightPublishes.add(lockKey);
+
+    if (dupCheck.posted && isRepostOverride) {
+      addLog(
+        'info',
+        'Bluesky Override',
+        `User enabled one-time repost override for '${beerName}' (ID: ${id}). Publishing a new Bluesky post...`,
+        {
+          checkinId: id,
+          previousPostUrl: dupCheck.existingPost?.url || baseRecord?.blueskyPost?.postUrl || null
+        }
+      );
+    }
+
     const resolvedPhotoUrl = photoUrl !== undefined ? photoUrl : (baseRecord?.photoUrl ?? null);
     const resolvedAlt =
       altText ||
@@ -5734,11 +6515,28 @@ app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
 
     const result = await publishToBluesky(String(text), id, resolvedPhotoUrl, resolvedAlt);
 
+    const previousHistory = Array.isArray(baseRecord?.blueskyPost?.previousPosts)
+      ? baseRecord.blueskyPost.previousPosts
+      : [];
+    const updatedPrevious =
+      dupCheck.posted && isRepostOverride && baseRecord?.blueskyPost?.postUrl
+        ? [
+            ...previousHistory,
+            {
+              postUrl: baseRecord.blueskyPost.postUrl,
+              uri: baseRecord.blueskyPost.uri,
+              postedAt: baseRecord.blueskyPost.postedAt
+            }
+          ].slice(-10)
+        : previousHistory;
+
     const updatedCheckin = enrichCheckinWithPostedStatus({
       ...baseRecord,
       blueskyPost: {
         ...result,
-        text: String(text)
+        text: String(text),
+        ...(updatedPrevious.length > 0 ? { previousPosts: updatedPrevious } : {}),
+        ...(isRepostOverride && dupCheck.posted ? { repostOverride: true } : {})
       },
       status: result.status === 'published' ? 'processed' : (baseRecord.status || 'draft')
     });
@@ -5761,7 +6559,7 @@ app.post('/api/publish/bluesky', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: (result as any).message || 'Bluesky publish failed.', result, checkin: finalRecord });
     }
 
-    res.json({ success: true, result, checkin: finalRecord });
+    res.json({ success: true, result, checkin: finalRecord, repostOverride: Boolean(dupCheck.posted && isRepostOverride) });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   } finally {
@@ -6176,6 +6974,17 @@ app.post('/api/polling/toggle', (_req: Request, res: Response) => {
 
 // ---------------- BLUESKY COMMENT MONITORING & REPLY API ENDPOINTS ---------------- //
 
+// GET /api/untappd/taste-profile — Highest-rated beers, favourite breweries & preferred styles from Untappd history
+app.get('/api/untappd/taste-profile', async (req: Request, res: Response) => {
+  try {
+    const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
+    const profile = await buildUntappdTasteProfile({ refreshLive: true, forceRefresh });
+    res.json({ success: true, profile });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // GET /api/bluesky/comments — List tracked Bluesky comments, lookup notes, drafts, replies & monitor settings
 app.get('/api/bluesky/comments', (_req: Request, res: Response) => {
   const creds = getCredentials();
@@ -6270,6 +7079,7 @@ app.post('/api/bluesky/comments/generate-reply', async (req: Request, res: Respo
       venueLocation: matched.venueLocation || beerLookup?.venueLocation || item.venueLocation,
       beerLookup,
       draftReplyText: generated.replyText,
+      tasteReferences: generated.tasteReferences || [],
       status: item.status === 'replied' ? 'replied' : 'draft',
       errorMessage: undefined
     };
@@ -6277,7 +7087,12 @@ app.post('/api/bluesky/comments/generate-reply', async (req: Request, res: Respo
     state.comments[idx] = updated;
     saveBlueskyRepliesState(state);
 
-    res.json({ success: true, comment: updated, reasoning: generated.reasoning });
+    res.json({
+      success: true,
+      comment: updated,
+      reasoning: generated.reasoning,
+      tasteReferences: generated.tasteReferences || []
+    });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -6449,6 +7264,7 @@ app.post('/api/bluesky/discover/research', async (req: Request, res: Response) =
       draftReplyText: draft.text,
       personality: draft.personality,
       personalityLabel: draft.personalityLabel,
+      tasteReferences: draft.tasteReferences || [],
       status: post.status === 'replied' ? 'replied' : 'draft',
       errorMessage: undefined
     };
@@ -6456,7 +7272,21 @@ app.post('/api/bluesky/discover/research', async (req: Request, res: Response) =
     saveBlueskyDiscoverState(state);
     res.json({ success: true, post: state.posts[idx] });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    let errorPost: any = null;
+    try {
+      const uri = String(req.body?.uri || '').trim();
+      if (uri) {
+        const state = getBlueskyDiscoverState();
+        const idx = state.posts.findIndex((p: any) => p.uri === uri);
+        if (idx !== -1) {
+          state.posts[idx].errorMessage = err.message || 'Research and draft failed';
+          state.posts[idx].status = state.posts[idx].status === 'replied' ? 'replied' : 'failed';
+          saveBlueskyDiscoverState(state);
+          errorPost = state.posts[idx];
+        }
+      }
+    } catch {}
+    res.status(500).json({ success: false, error: err.message, post: errorPost });
   }
 });
 
