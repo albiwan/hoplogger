@@ -1,6 +1,9 @@
 export interface UntappdCredentials {
   username: string;
   password?: string;
+  sessionCookie?: string;
+  hasSessionCookie?: boolean;
+  clearSessionCookie?: boolean;
   profileUrl: string;
   displayName?: string;
   autoScrape?: boolean;
@@ -267,6 +270,33 @@ export interface BeerLookupDetails {
   fetchedAt?: string;
 }
 
+export interface DrinkServingInspection {
+  vesselType:
+    | 'pint'
+    | 'half_pint'
+    | 'third_or_taster'
+    | 'schooner_or_small_glass'
+    | 'can'
+    | 'can_and_glass'
+    | 'bottle'
+    | 'bottle_and_glass'
+    | 'tulip_or_chalice'
+    | 'stemware_or_snifter'
+    | 'flight'
+    | 'growler_or_crowler'
+    | 'other_glass'
+    | 'unclear';
+  servingLabel: string;
+  estimatedSize?: string | null;
+  isPint: boolean;
+  confidence: 'high' | 'medium' | 'low';
+  suggestedTerms: string[];
+  avoidTerms: string[];
+  visualNotes: string;
+  source: 'photo_vision' | 'text_only';
+  inspectedAt: string;
+}
+
 export interface BlueskyCommentItem {
   commentUri: string;
   commentCid: string;
@@ -275,6 +305,9 @@ export interface BlueskyCommentItem {
   rootPostCid: string;
   rootPostUrl?: string;
   rootPostText: string;
+  rootPostPhotoUrl?: string | null;
+  rootPostAltText?: string | null;
+  servingInspection?: DrinkServingInspection | null;
   parentUri: string;
   parentCid: string;
   authorDid: string;
@@ -397,6 +430,7 @@ export interface DiscoveredBlueskyPost {
   style?: string | null;
   venue?: string | null;
   research?: BeerLookupDetails | null;
+  servingInspection?: DrinkServingInspection | null;
   status: 'new' | 'draft' | 'replied' | 'dismissed' | 'failed';
   draftReplyText?: string;
   tasteReferences?: string[];
@@ -408,6 +442,7 @@ export interface DiscoveredBlueskyPost {
   replyText?: string;
   repliedAt?: string;
   verified?: boolean;
+  repliedViaSync?: boolean;
   errorMessage?: string;
 }
 
@@ -428,5 +463,6 @@ export interface BlueskyDiscoverState {
   hashtags: DiscoveryHashtag[];
   suggestedHashtags: SuggestedHashtag[];
   posts: DiscoveredBlueskyPost[];
+  repliedHistoryCount?: number;
 }
 

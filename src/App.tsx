@@ -389,11 +389,11 @@ export default function App() {
       const res = await fetch('/api/agent/stage/scrape', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ checkFromDate: activeFrom, scheduleDate: getLocalDateKey(), recentLimit: 5 }),
+        body: JSON.stringify({ checkFromDate: activeFrom, scheduleDate: getLocalDateKey(), recentLimit: 10 }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        const list: Checkin[] = (data.checkins || []).slice(0, 5);
+        const list: Checkin[] = (data.checkins || []).slice(0, 10);
         setPulledCheckins(list);
         setPulledWindow(data.window || null);
         setScrapeMeta({
@@ -1149,11 +1149,19 @@ export default function App() {
                 hashtags: d.hashtags || [],
                 suggestedHashtags: d.suggestedHashtags || [],
                 posts: d.posts || [],
+                repliedHistoryCount: d.repliedHistoryCount,
               });
             }
           })
           .catch(() => {});
       } else if (res.status === 409) {
+        if (data.post) {
+          setDiscoverState((prev) =>
+            prev
+              ? { ...prev, posts: prev.posts.map((p) => (p.uri === uri ? data.post : p)) }
+              : prev
+          );
+        }
         showToast(data.error || 'Already replied to this Bluesky post.', 'info');
       } else {
         showToast(`Could not post reply: ${data.error || 'Unknown error'}`, 'error');

@@ -48,16 +48,16 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-800">
         <div>
           <h3 className="text-base font-bold tracking-tight text-white">
-            Recent Untappd Check-ins (Last 5)
+            Recent Untappd Check-ins (Last 10)
           </h3>
           <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400 mt-1">
             <span className="flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-amber-400" />
-              <span>Always showing the 5 most recent live check-ins</span>
+              <span>Always showing the 10 most recent live check-ins</span>
             </span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-stone-300">
-              {Math.min(checkins.length, 5)} {Math.min(checkins.length, 5) === 1 ? 'check-in' : 'check-ins'} shown
+              {Math.min(checkins.length, 10)} {Math.min(checkins.length, 10) === 1 ? 'check-in' : 'check-ins'} shown
             </span>
             {windowRange && (
               <>
@@ -93,7 +93,7 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
 
       {isPulling && checkins.length === 0 ? (
         <div className="py-8 text-center text-xs text-stone-400">
-          Pulling the last 5 live Untappd check-ins...
+          Pulling the last 10 live Untappd check-ins...
         </div>
       ) : checkins.length === 0 ? (
         <div className="py-8 text-center space-y-2.5">
@@ -102,7 +102,7 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
             No public Untappd check-ins found yet.
           </p>
           <p className="text-xs text-stone-400 max-w-lg mx-auto">
-            Click Re-pull Untappd Check-ins above to refresh the latest 5 check-ins from Untappd.
+            Click Re-pull Untappd Check-ins above to refresh the latest 10 check-ins from Untappd.
           </p>
           {scrapeMeta?.latestFoundDate &&
             windowRange?.start &&
@@ -122,11 +122,11 @@ export const PulledCheckinsList: React.FC<PulledCheckinsListProps> = ({
         <div className="space-y-2">
           {Boolean(scrapeMeta?.archivedFillCount && scrapeMeta.archivedFillCount > 0) && (
             <div className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
-              Untappd's public profile shows your latest {scrapeMeta?.liveCount ?? 0} check-in(s) before its login wall; the remaining {scrapeMeta?.archivedFillCount} are filled from your saved Untappd history so all 5 stay visible.
+              Untappd's public profile shows your latest {scrapeMeta?.liveCount ?? 0} check-in(s) before its login wall; the remaining {scrapeMeta?.archivedFillCount} are filled from your saved Untappd history so all 10 stay visible.
             </div>
           )}
           <div className="divide-y divide-stone-800/80">
-          {checkins.slice(0, 5).map((item) => {
+          {checkins.slice(0, 10).map((item) => {
             const isSelected = item.id === selectedCheckinId;
             const isBlueskyPublished =
               item.blueskyPost?.status === 'published' ||

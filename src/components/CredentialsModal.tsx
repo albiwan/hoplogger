@@ -36,6 +36,7 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
 }) => {
   const [formData, setFormData] = useState<AppCredentials | null>(credentials);
   const [showUntappdPass, setShowUntappdPass] = useState(false);
+  const [showUntappdCookie, setShowUntappdCookie] = useState(false);
   const [showBlueskyPass, setShowBlueskyPass] = useState(false);
   const [showInstaPass, setShowInstaPass] = useState(false);
   const [showFbPass, setShowFbPass] = useState(false);
@@ -293,6 +294,51 @@ export const CredentialsModal: React.FC<CredentialsModalProps> = ({
                   }
                   className="w-full bg-stone-900 border border-stone-800 rounded-lg px-3 py-1.5 text-xs text-stone-300 focus:outline-none focus:border-amber-400 font-mono text-[11px]"
                 />
+              </div>
+
+              <div className="sm:col-span-2">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-xs font-medium text-stone-300">
+                    Session Cookie (<span className="font-mono text-amber-300">untappd_user_v3_e</span>)
+                  </label>
+                  {formData.untappd.hasSessionCookie && !formData.untappd.clearSessionCookie && (
+                    <span className="text-[11px] text-emerald-400 font-medium">
+                      Saved on server
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    type={showUntappdCookie ? 'text' : 'password'}
+                    value={formData.untappd.sessionCookie || ''}
+                    placeholder={
+                      formData.untappd.hasSessionCookie
+                        ? 'Stored on server — paste a new value to replace'
+                        : 'Paste untappd_user_v3_e value to pull more than 3 live check-ins'
+                    }
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        untappd: {
+                          ...formData.untappd,
+                          sessionCookie: e.target.value,
+                          clearSessionCookie: false,
+                        }
+                      })
+                    }
+                    className="w-full bg-stone-900 border border-stone-800 rounded-lg pl-3 pr-8 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:outline-none focus:border-amber-400 font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowUntappdCookie(!showUntappdCookie)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200"
+                  >
+                    {showUntappdCookie ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-stone-500 mt-1">
+                  Used strictly on the server to read your full Untappd feed beyond the 3-item public wall. Leave blank to keep the saved cookie.
+                </p>
               </div>
             </div>
           </div>
