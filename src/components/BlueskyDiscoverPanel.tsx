@@ -16,6 +16,7 @@ import {
   Hash,
   BookOpen,
   Star,
+  Heart,
 } from 'lucide-react';
 import {
   BlueskyDiscoverState,
@@ -66,7 +67,7 @@ const formatRelativeTime = (iso?: string | null): string => {
   return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
 
-type DiscoverSubTab = 'review' | 'replied' | 'dismissed' | 'hashtags';
+type DiscoverSubTab = 'review' | 'replied' | 'dismissed' | 'hashtags' | 'likes';
 
 export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
   discoverState,
@@ -103,7 +104,11 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
   const repliedPosts = allPosts.filter((p) => p.status === 'replied');
   const dismissedPosts = allPosts.filter((p) => p.status === 'dismissed');
   const activeTagCount = hashtags.filter((h) => h.enabled).length;
-  const learnedTagCount = hashtags.filter((h) => h.source === 'learned').length;
+  const learnedTagCount = hashtags.filter((h) => h.source === 'learned' || h.source === 'likes').length;
+  const likesProfile = discoverState?.likesProfile;
+  const likedAuthors = likesProfile?.likedAuthors || [];
+  const learnedTopics = likesProfile?.learnedTopics || [];
+  const likedTags = likesProfile?.learnedTags || [];
 
   // Track previous server drafts so newly researched drafts are immediately reflected in the review box
   const prevDraftsRef = useRef<Record<string, string>>({});
@@ -205,6 +210,20 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
                     <span aria-hidden="true">·</span>
                     <span className="text-amber-300/90 font-mono">
                       {post.matchedTags.map((t) => `#${t}`).join(' ')}
+                    </span>
+                  </>
+                )}
+                {post.discoverySources?.includes('liked_author') && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-pink-300/90">Liked account</span>
+                  </>
+                )}
+                {post.matchedTopics && post.matchedTopics.length > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-sky-300/90">
+                      Topic: {post.matchedTopics.join(', ')}
                     </span>
                   </>
                 )}
@@ -450,6 +469,16 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
                 className="w-full flex-1 bg-stone-900 border border-stone-700 rounded-lg p-3 text-sm text-stone-100 placeholder-stone-500 leading-relaxed focus:outline-none focus:border-blue-400 resize-y"
               />
 
+              {post.servingInspection && post.servingInspection.vesselType !== 'unclear' && (
+                <p className="text-xs text-stone-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <Beer className="w-3.5 h-3.5 shrink-0 text-blue-400" />
+                  <span>
+                    Serving spotted: <span className="text-stone-200">{post.servingInspection.servingLabel}</span>
+                    {post.servingInspection.source === 'photo_vision' ? ' (from photo)' : ''}
+                  </span>
+                </p>
+              )}
+
               {post.tasteReferences && post.tasteReferences.length > 0 && (
                 <p className="text-xs text-amber-300/90 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                   <Star className="w-3.5 h-3.5 shrink-0 fill-amber-400 text-amber-400" />
@@ -525,6 +554,22 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
                   <span className="font-mono tabular-nums text-amber-300">{learnedTagCount} learned</span>
                 </>
               )}
+              {(likesProfile?.totalLikesScanned || 0) > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-pink-300">
+                    {likesProfile?.totalLikesScanned} likes analysed
+                  </span>
+                </>
+              )}
+              {likedAuthors.length > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-sky-300">
+                    {likedAuthors.length} liked accounts
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -595,6 +640,7 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
                 { id: 'replied', label: `Replied (${repliedPosts.length})` },
                 { id: 'dismissed', label: `Dismissed (${dismissedPosts.length})` },
                 { id: 'hashtags', label: `Hashtag Knowledge (${activeTagCount})` },
+                { id: 'likes', label: `Likes Insights (${likesProfile?.totalLikesScanned || 0})` },
               ] as { id: DiscoverSubTab; label: string }[]
             ).map((tab) => (
               <button
@@ -926,6 +972,145 @@ export const BlueskyDiscoverPanel: React.FC<BlueskyDiscoverPanelProps> = ({
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Sub-Tab 5: Likes Insights */}
+      {subTab === 'likes' && (
+        <div className="space-y-6">
+          <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-stone-800">
+              <div className="space-y-1 max-w-2xl">
+                <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                  <Heart className="w-4 h-4 text-pink-400" />
+                  <span>Learned From Your Bluesky Likes</span>
+                </h3>
+                <p className="text-xs text-stone-400 leading-relaxed">
+                  Hoplogger reviews your recent liked Bluesky posts on every scan to expand beyond hashtags — discovering breweries, styles, untagged beer posts, and active beer accounts you enjoy.
+                </p>
+                {likesProfile?.sampleSummary && (
+                  <p className="text-xs text-stone-200 pt-1 italic">
+                    &ldquo;{likesProfile.sampleSummary}&rdquo;
+                  </p>
+                )}
+              </div>
+              <div className="text-xs text-stone-400 font-mono tabular-nums">
+                {likesProfile?.lastSyncedAt
+                  ? `Synced ${formatRelativeTime(likesProfile.lastSyncedAt)}`
+                  : 'Run a scan to learn from likes'}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Learned Search Topics & Breweries */}
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-sky-400">
+                  Topics &amp; Breweries Searched ({learnedTopics.length})
+                </h4>
+                <p className="text-xs text-stone-400">
+                  Plain-text search terms rotated each scan to catch untagged beer check-ins matching what you like.
+                </p>
+                {learnedTopics.length === 0 ? (
+                  <p className="text-xs text-stone-500 py-2">No topics learned yet — run Scan Now above.</p>
+                ) : (
+                  <div className="divide-y divide-stone-800/80 border border-stone-800 rounded-lg bg-stone-950/60">
+                    {learnedTopics.slice(0, 16).map((t) => (
+                      <div key={t.term} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-medium text-stone-100 truncate">{t.term}</span>
+                          <span className="text-[11px] text-stone-500 capitalize">{t.kind}</span>
+                        </div>
+                        <span className="font-mono tabular-nums text-stone-400 shrink-0">
+                          {t.lastScannedAt ? `Scanned ${formatRelativeTime(t.lastScannedAt)}` : 'Queued'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Liked Hashtags */}
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                  Hashtags Spotted in Likes ({likedTags.length})
+                </h4>
+                <p className="text-xs text-stone-400">
+                  Verified beer-community hashtags pulled straight from posts you have liked and promoted into active discovery.
+                </p>
+                {likedTags.length === 0 ? (
+                  <p className="text-xs text-stone-500 py-2">No beer hashtags spotted in likes yet.</p>
+                ) : (
+                  <div className="divide-y divide-stone-800/80 border border-stone-800 rounded-lg bg-stone-950/60">
+                    {likedTags.slice(0, 16).map((t) => (
+                      <div key={t.tag} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono text-amber-300 font-medium">#{t.tag}</span>
+                        <div className="flex items-center gap-2 text-stone-400">
+                          <span className="font-mono tabular-nums">Liked {t.count}×</span>
+                          {t.promoted && <span className="text-emerald-400">Active</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Community Accounts Monitored */}
+          <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 space-y-3">
+            <div className="space-y-0.5">
+              <h3 className="text-sm font-bold text-white">
+                Liked Community Accounts ({likedAuthors.length})
+              </h3>
+              <p className="text-xs text-stone-400">
+                Accounts whose posts you have liked are checked directly in rotation so Hoplogger catches great beer posts even when they do not include hashtags.
+              </p>
+            </div>
+            {likedAuthors.length === 0 ? (
+              <p className="text-xs text-stone-400 py-3">
+                No liked accounts tracked yet. Click <strong className="text-stone-200">Scan Now</strong> to analyse your Bluesky likes history.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-stone-800 text-stone-400">
+                      <th className="py-2.5 px-3 font-medium">Account</th>
+                      <th className="py-2.5 px-3 font-medium">Sample Liked Post</th>
+                      <th className="py-2.5 px-3 font-medium text-right">Likes</th>
+                      <th className="py-2.5 px-3 font-medium text-right">Last Checked</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-800/80">
+                    {likedAuthors.slice(0, 25).map((author) => (
+                      <tr key={author.did} className="hover:bg-stone-800/40 transition-colors">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <a
+                            href={`https://bsky.app/profile/${encodeURIComponent(author.handle)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="hover:text-blue-300 transition-colors"
+                          >
+                            <div className="font-semibold text-stone-100">{author.displayName || author.handle}</div>
+                            <div className="font-mono text-blue-400">@{author.handle}</div>
+                          </a>
+                        </td>
+                        <td className="py-2.5 px-3 text-stone-400 max-w-md truncate">
+                          {author.sampleText || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-right text-pink-300">
+                          {author.likedCount}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums text-right text-stone-400 whitespace-nowrap">
+                          {author.lastScannedAt ? formatRelativeTime(author.lastScannedAt) : 'Queued'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

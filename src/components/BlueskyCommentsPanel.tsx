@@ -443,6 +443,16 @@ export const BlueskyCommentsPanel: React.FC<BlueskyCommentsPanelProps> = ({
                     }`}
                   />
 
+                  {item.servingInspection && item.servingInspection.vesselType !== 'unclear' && (
+                    <p className="text-[11px] text-stone-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <Beer className="w-3 h-3 shrink-0 text-blue-400" />
+                      <span>
+                        Serving spotted: <span className="text-stone-200">{item.servingInspection.servingLabel}</span>
+                        {item.servingInspection.source === 'photo_vision' ? ' (from photo)' : ''}
+                      </span>
+                    </p>
+                  )}
+
                   {item.tasteReferences && item.tasteReferences.length > 0 && (
                     <p className="text-[11px] text-amber-300/90 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       <Star className="w-3 h-3 shrink-0 fill-amber-400 text-amber-400" />

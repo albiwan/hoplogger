@@ -133,6 +133,8 @@ export default function App() {
             hashtags: dData.hashtags || [],
             suggestedHashtags: dData.suggestedHashtags || [],
             posts: dData.posts || [],
+            repliedHistoryCount: dData.repliedHistoryCount,
+            likesProfile: dData.likesProfile,
           });
         }
       }
@@ -174,6 +176,8 @@ export default function App() {
               hashtags: data.hashtags || [],
               suggestedHashtags: data.suggestedHashtags || [],
               posts: data.posts || [],
+              repliedHistoryCount: data.repliedHistoryCount,
+              likesProfile: data.likesProfile,
             });
           }
         })
@@ -389,11 +393,11 @@ export default function App() {
       const res = await fetch('/api/agent/stage/scrape', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ checkFromDate: activeFrom, scheduleDate: getLocalDateKey(), recentLimit: 5 }),
+        body: JSON.stringify({ checkFromDate: activeFrom, scheduleDate: getLocalDateKey(), recentLimit: 10 }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        const list: Checkin[] = (data.checkins || []).slice(0, 5);
+        const list: Checkin[] = (data.checkins || []).slice(0, 10);
         setPulledCheckins(list);
         setPulledWindow(data.window || null);
         setScrapeMeta({
@@ -1040,14 +1044,19 @@ export default function App() {
           hashtags: data.state.hashtags || [],
           suggestedHashtags: data.state.suggestedHashtags || [],
           posts: data.state.posts || [],
+          repliedHistoryCount: data.repliedHistoryCount,
+          likesProfile: data.state.likesProfile,
         });
         const learnedMsg = data.newlyLearnedTags?.length
           ? ` Learned ${data.newlyLearnedTags.length} new hashtag${data.newlyLearnedTags.length === 1 ? '' : 's'}!`
           : '';
+        const likesMsg = data.likesSync?.likesScanned
+          ? ` Analysed ${data.likesSync.likesScanned} liked posts.`
+          : '';
         showToast(
           data.discoveredCount > 0
-            ? `Found ${data.discoveredCount} beer check-in${data.discoveredCount === 1 ? '' : 's'} and drafted ${data.draftedCount} reply box item${data.draftedCount === 1 ? '' : 's'}.${learnedMsg}`
-            : `Scanned ${data.scannedTags?.length || 0} hashtags — no new beer check-ins right now.${learnedMsg}`,
+            ? `Found ${data.discoveredCount} beer check-in${data.discoveredCount === 1 ? '' : 's'} and drafted ${data.draftedCount} reply box item${data.draftedCount === 1 ? '' : 's'}.${learnedMsg}${likesMsg}`
+            : `Scanned ${data.scannedTags?.length || 0} hashtags, ${data.scannedTopics?.length || 0} topics & ${data.scannedAuthors?.length || 0} liked accounts — no new beer check-ins right now.${learnedMsg}${likesMsg}`,
           data.discoveredCount > 0 ? 'success' : 'info'
         );
       } else if (res.status === 409) {
@@ -1149,11 +1158,20 @@ export default function App() {
                 hashtags: d.hashtags || [],
                 suggestedHashtags: d.suggestedHashtags || [],
                 posts: d.posts || [],
+                repliedHistoryCount: d.repliedHistoryCount,
+                likesProfile: d.likesProfile,
               });
             }
           })
           .catch(() => {});
       } else if (res.status === 409) {
+        if (data.post) {
+          setDiscoverState((prev) =>
+            prev
+              ? { ...prev, posts: prev.posts.map((p) => (p.uri === uri ? data.post : p)) }
+              : prev
+          );
+        }
         showToast(data.error || 'Already replied to this Bluesky post.', 'info');
       } else {
         showToast(`Could not post reply: ${data.error || 'Unknown error'}`, 'error');

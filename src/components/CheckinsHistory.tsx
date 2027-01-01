@@ -18,7 +18,7 @@ export const CheckinsHistory: React.FC<CheckinsHistoryProps> = ({
   checkFromDate = null,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [platformFilter, setPlatformFilter] = useState<'all' | 'period' | 'posted' | 'bluesky' | 'instagram' | 'facebook'>('period');
+  const [platformFilter, setPlatformFilter] = useState<'recent10' | 'all' | 'period' | 'posted' | 'bluesky' | 'instagram' | 'facebook'>('recent10');
 
   const toDayKey = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -37,35 +37,39 @@ export const CheckinsHistory: React.FC<CheckinsHistoryProps> = ({
         item.facebookPost?.status === 'published'
     );
 
-  const filtered = checkins.filter((item) => {
-    const matchesSearch =
-      item.beerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.brewery.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.venue.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.comment.toLowerCase().includes(searchTerm.toLowerCase());
+  const matching = checkins
+    .filter((item) => {
+      const matchesSearch =
+        item.beerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        item.brewery.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        item.venue.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        item.comment.toLowerCase().includes(searchTerm.toLowerCase());
 
-    if (!matchesSearch) return false;
+      if (!matchesSearch) return false;
 
-    if (platformFilter === 'period') {
-      const parsed = new Date(item.checkinDate);
-      if (isNaN(parsed.getTime())) return false;
-      const itemKey = toDayKey(parsed);
-      return itemKey >= startKey && itemKey <= todayKey;
-    }
-    if (platformFilter === 'posted') {
-      return isItemPosted(item);
-    }
-    if (platformFilter === 'bluesky') {
-      return item.blueskyPost?.status === 'published' || Boolean(item.postedPlatforms?.includes('bluesky'));
-    }
-    if (platformFilter === 'instagram') {
-      return item.instagramPost?.status === 'published' || Boolean(item.postedPlatforms?.includes('instagram'));
-    }
-    if (platformFilter === 'facebook') {
-      return item.facebookPost?.status === 'published' || Boolean(item.postedPlatforms?.includes('facebook'));
-    }
-    return true;
-  });
+      if (platformFilter === 'period') {
+        const parsed = new Date(item.checkinDate);
+        if (isNaN(parsed.getTime())) return false;
+        const itemKey = toDayKey(parsed);
+        return itemKey >= startKey && itemKey <= todayKey;
+      }
+      if (platformFilter === 'posted') {
+        return isItemPosted(item);
+      }
+      if (platformFilter === 'bluesky') {
+        return item.blueskyPost?.status === 'published' || Boolean(item.postedPlatforms?.includes('bluesky'));
+      }
+      if (platformFilter === 'instagram') {
+        return item.instagramPost?.status === 'published' || Boolean(item.postedPlatforms?.includes('instagram'));
+      }
+      if (platformFilter === 'facebook') {
+        return item.facebookPost?.status === 'published' || Boolean(item.postedPlatforms?.includes('facebook'));
+      }
+      return true;
+    })
+    .sort((a, b) => new Date(b.checkinDate).getTime() - new Date(a.checkinDate).getTime());
+
+  const filtered = platformFilter === 'recent10' ? matching.slice(0, 10) : matching;
 
   return (
     <div className="bg-stone-900 border border-stone-800 rounded-xl p-5 shadow-sm space-y-4 text-stone-100">
@@ -75,11 +79,14 @@ export const CheckinsHistory: React.FC<CheckinsHistoryProps> = ({
           <h3 className="text-base font-bold tracking-tight text-white flex items-center gap-2">
             <span>Check-in Feed & Social Broadcast History</span>
             <span className="text-xs font-mono tabular-nums font-normal text-stone-400">
-              · {filtered.length} entries
+              · {filtered.length}
+              {platformFilter === 'recent10' && matching.length > 10 ? ` of ${matching.length}` : ''} entries
             </span>
           </h3>
           <p className="text-xs text-stone-400 mt-0.5">
-            {platformFilter === 'period'
+            {platformFilter === 'recent10'
+              ? `Showing the 10 most recent checked-in beers for @${untappdUser}.`
+              : platformFilter === 'period'
               ? `Showing archived check-ins for @${untappdUser} between ${startKey} and ${todayKey}.`
               : `Archived Untappd check-ins for @${untappdUser} with generated Bluesky, Instagram & Facebook posts.`}
           </p>
@@ -98,7 +105,17 @@ export const CheckinsHistory: React.FC<CheckinsHistoryProps> = ({
             />
           </div>
 
-          <div className="flex items-center gap-1 bg-stone-950 border border-stone-800 p-0.5 rounded-lg text-xs">
+          <div className="flex flex-wrap items-center gap-1 bg-stone-950 border border-stone-800 p-0.5 rounded-lg text-xs">
+            <button
+              onClick={() => setPlatformFilter('recent10')}
+              className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                platformFilter === 'recent10'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              Latest 10
+            </button>
             <button
               onClick={() => setPlatformFilter('all')}
               className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
